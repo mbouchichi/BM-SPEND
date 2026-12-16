@@ -1,0 +1,1877 @@
+/* BM-SPEND v5.0 — Module: ui.js (Graphiques SVG, pages, câblage événements, verrouillage PIN & initialisation) */
+/* =========================================================================
+   15. SVG CHARTS (Section 14.3 — Zero external dependencies, real data)
+   ========================================================================= */
+function renderPieChartSvg(slices) {
+  const total = slices.reduce((s, x) => s + x.value, 0);
+  if (total <= 0) return '<div class="small muted" style="text-align:center;padding:24px;">Aucune dépense sur cette période</div>';
+  const colors = ['#34D399', '#60A5FA', '#A78BFA', '#F59E0B', '#22C55E', '#F472B6', '#94A3B8'];
+  let cum = 0;
+  const paths = slices.map((s, i) => {
+    const pct = s.value / total;
+    const startAngle = cum * 2 * Math.PI - Math.PI / 2;
+    cum += pct;
+    const endAngle = cum * 2 * Math.PI - Math.PI / 2;
+    const large = pct > 0.5 ? 1 : 0;
+    const x1 = 70 + 55 * Math.cos(startAngle), y1 = 70 + 55 * Math.sin(startAngle);
+    const x2 = 70 + 55 * Math.cos(endAngle), y2 = 70 + 55 * Math.sin(endAngle);
+    if (pct >= 0.999) {
+      return `<circle cx="70" cy="70" r="55" fill="${colors[i % colors.length]}" />`;
+    }
+    return `<path d="M 70 70 L ${x1.toFixed(1)} ${y1.toFixed(1)} A 55 55 0 ${large} 1 ${x2.toFixed(1)} ${y2.toFixed(1)} Z" fill="${colors[i % colors.length]}" />`;
+  }).join('');
+
+  const legend = slices.map((s, i) => `
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;margin-bottom:4px;">
+      <span style="display:flex;align-items:center;gap:6px;"><span style="width:10px;height:10px;border-radius:3px;background:${colors[i % colors.length]};display:inline-block;"></span>${esc(s.label)}</span>
+      <strong class="tabular">${formatMAD(s.value)}</strong>
+    </div>
+  `).join('');
+
+  return `
+    <div style="display:flex;align-items:center;gap:16px;flex-wrap:wrap;">
+      <svg width="140" height="140" viewBox="0 0 140 140" style="flex-shrink:0;">
+        ${paths}
+        <circle cx="70" cy="70" r="30" fill="var(--bg-card)" />
+      </svg>
+      <div style="flex:1;min-width:160px;">${legend}</div>
+    </div>
+  `;
+}
+
+function renderBarChartSvg(bars) {
+  if (bars.length === 0) return '<div class="small muted" style="text-align:center;padding:24px;">Aucune donnée mensuelle</div>';
+  const maxVal = Math.max(1, ...bars.map((b) => b.value));
+  const w = 320, h = 130, barW = Math.min(34, Math.floor((w - 20) / bars.length) - 8);
+  const svgBars = bars.map((b, i) => {
+    const bh = Math.max(4, Math.round((b.value / maxVal) * 86));
+    const x = 14 + i * ((w - 28) / bars.length);
+    const y = 98 - bh;
+    return `
+      <rect x="${x.toFixed(1)}" y="${y}" width="${barW}" height="${bh}" rx="4" fill="var(--btn-primary)" />
+      <text x="${(x + barW / 2).toFixed(1)}" y="116" font-size="9" fill="var(--text-secondary)" text-anchor="middle">${esc(b.label)}</text>
+    `;
+  }).join('');
+  return `<svg viewBox="0 0 ${w} ${h}" style="width:100%;height:140px;display:block;">${svgBars}</svg>`;
+}
+
+/* =========================================================================
+   16. PAGE RENDERERS
+   ========================================================================= */
+function renderHeader() {
+  const alerts = FinanceEngine.computeSmartAlerts(state);
+  return `
+    <header class="top-header">
+      <div class="top-header-inner">
+      <div class="brand">
+        <div class="brand-logo">
+          <svg width="24" height="24" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+            <rect x="4" y="8" width="16" height="12" rx="3.5" transform="rotate(-14 4 8)" fill="var(--accent)"/>
+            <circle cx="20" cy="19" r="6.5" fill="var(--btn-primary)" fill-opacity="0.92"/>
+          </svg>
+        </div>
+        <div style="min-width:0;">
+          <div class="brand-title">BM-SPEND</div>
+          <div class="brand-sub">Gestion des frais professionnels</div>
+        </div>
+      </div>
+      <div class="header-actions">
+        <button class="icon-btn" id="hdr-bell-btn" aria-label="Notifications" style="border:none;background:transparent;">
+          ${icon('Bell', 20)}
+          ${alerts.length > 0 ? `<span class="badge-dot">${alerts.length}</span>` : ''}
+        </button>
+      </div>
+      </div>
+    </header>
+  `;
+}
+
+function renderHome() {
+  const g = FinanceEngine.computeGlobalSummary(state);
+  const activeAdvs = state.advances.filter((a) => a.status !== 'regularisee' && a.status !== 'archivee');
+  const recentExps = state.expenses.slice(0, 2);
+  const balClass = g.activeBalanceCents > 0 ? 'balance-pos' : g.activeBalanceCents < 0 ? 'balance-neg' : 'balance-zero';
+  const spentPct = g.activeReceivedCents > 0 ? Math.min(100, Math.round((g.activeExpensesCents / g.activeReceivedCents) * 100)) : 0;
+
+  return `
+    ${renderHeader()}
+    <div class="status-pill-local">${icon('ShieldCheck', 15)} Données enregistrées localement</div>
+
+    <div class="card">
+      <div class="small muted">Solde total disponible</div>
+      <div class="balance-hero tabular ${balClass}" style="margin:6px 0 2px;">${formatMAD(g.activeBalanceCents, false)}</div>
+      <div class="small muted" style="font-weight:600;margin-bottom:8px;">MAD</div>
+      ${g.activeBalanceCents < 0 ? `<div class="badge badge-error" style="margin-bottom:8px;">${icon('TriangleAlert', 13)} Dépassement à régulariser : ${formatMAD(Math.abs(g.activeBalanceCents))}</div>` : ''}
+      <div class="progress-track"><div class="progress-fill ${g.activeBalanceCents < 0 ? 'fill-err' : 'fill-accent'}" style="width:${spentPct}%;"></div></div>
+      <div class="grid-2" style="margin-top:12px;">
+        <div><div class="small muted">Avances reçues</div><div class="amount-sec tabular">${formatMAD(g.activeReceivedCents)}</div></div>
+        <div><div class="small muted">Total dépensé</div><div class="amount-sec tabular">${formatMAD(g.activeExpensesCents)}</div></div>
+      </div>
+    </div>
+
+    <div class="grid-2" style="margin-bottom:10px;">
+      <button type="button" class="kpi-card kpi-compact" id="kpi-active-adv">
+        <span class="kpi-compact-left">
+          <span class="cat-icon" style="display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;width:26px;height:26px;border-radius:7px;background:var(--accent-soft);color:var(--accent);">${icon('Wallet', 14)}</span>
+          <span class="kpi-label">Avances actives</span>
+        </span>
+        <span class="kpi-val tabular">${g.activeCount}</span>
+      </button>
+      <button type="button" class="kpi-card kpi-compact" id="kpi-missing">
+        <span class="kpi-compact-left">
+          <span class="cat-icon" style="display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;width:26px;height:26px;border-radius:7px;background:var(--warning-soft);color:var(--warning);">${icon('ReceiptText', 14)}</span>
+          <span class="kpi-label">À justifier</span>
+        </span>
+        <span class="kpi-val tabular">${g.missingDocsCount}</span>
+      </button>
+    </div>
+
+    ${(() => {
+      const p = FinanceEngine.computePersonalPool(state);
+      const owedCents = p.remainingOwedCents || 0;
+      const owedCol = owedCents > 0 ? 'var(--warning)' : (owedCents < 0 ? 'var(--error)' : 'var(--accent)');
+      const owedBg = owedCents > 0 ? 'var(--warning-soft)' : 'var(--accent-soft)';
+      const toReturnCents = state.advances
+        .filter((a) => a.status !== 'regularisee' && a.status !== 'archivee')
+        .reduce((sum, a) => {
+          const s = FinanceEngine.computeAdvanceSummary(a.id, state);
+          return sum + (s && s.balanceCents > 0 ? s.balanceCents : 0);
+        }, 0);
+      const retCol = toReturnCents > 0 ? 'var(--warning)' : 'var(--accent)';
+      const retBg = toReturnCents > 0 ? 'var(--warning-soft)' : 'var(--accent-soft)';
+      return `
+        <div class="grid-2" style="margin-bottom:14px;">
+          <button type="button" class="kpi-card" id="home-open-receivables">
+            <span class="cat-icon" style="display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;width:28px;height:28px;border-radius:8px;background:${owedBg};color:${owedCol};">${icon('Wallet', 15)}</span>
+            <div class="kpi-val tabular" style="font-size:16px;color:${owedCol};">${formatMAD(owedCents)}</div>
+            <div class="kpi-label">À récupérer de la société</div>
+          </button>
+          <button type="button" class="kpi-card" id="home-open-return">
+            <span class="cat-icon" style="display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;width:28px;height:28px;border-radius:8px;background:${retBg};color:${retCol};">${icon('ArrowLeftRight', 15)}</span>
+            <div class="kpi-val tabular" style="font-size:16px;color:${retCol};">${formatMAD(toReturnCents)}</div>
+            <div class="kpi-label">À restituer à la société</div>
+          </button>
+        </div>
+      `;
+    })()}
+
+    <div class="section-header" style="margin-top:4px;">
+      <h2 class="section-title">Avances en cours</h2>
+      <button class="link-btn" id="home-see-advs">Voir tout ${icon('ChevronRight', 15)}</button>
+    </div>
+    ${activeAdvs.length === 0 ? `
+      <div class="card card-compact" style="text-align:center;">
+        <div class="muted small" style="margin-bottom:10px;">Aucune avance en cours.</div>
+        <button class="btn btn-primary btn-sm" id="empty-new-adv">${icon('Plus', 16)} Créer une avance</button>
+      </div>
+    ` : activeAdvs.slice(0, 3).map((adv) => {
+      const s = FinanceEngine.computeAdvanceSummary(adv.id, state);
+      const pct = Math.min(100, Math.round(s.spentRatio * 100));
+      const barCls = s.balanceCents < 0 ? 'fill-err' : (s.totalReceivedCents > 0 && s.balanceCents / s.totalReceivedCents <= 0.2 ? 'fill-warn' : 'fill-teal');
+      return `
+        <div class="card card-compact" data-open-adv="${esc(adv.id)}" style="cursor:pointer;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+            <strong>${esc(adv.reference)}</strong>
+            <strong class="tabular ${s.balanceCents < 0 ? 'balance-neg' : 'balance-pos'}">${formatMAD(s.balanceCents)}</strong>
+          </div>
+          <div class="small muted">${esc(adv.mission)} ${adv.clientName ? '• ' + esc(adv.clientName) : ''}</div>
+          <div class="progress-track"><div class="progress-fill ${barCls}" style="width:${pct}%;"></div></div>
+        </div>
+      `;
+    }).join('')}
+
+    <div class="section-header">
+      <h2 class="section-title">Activité récente</h2>
+      <button class="link-btn" id="home-see-ledger">Voir tout ${icon('ChevronRight', 15)}</button>
+    </div>
+    <div class="card card-compact">
+      ${recentExps.length === 0 ? `<div class="small muted" style="text-align:center;padding:8px 0;">Aucune dépense enregistrée.</div>` : recentExps.map((e) => {
+        const cat = getCategory(e.categoryId);
+        return `
+          <div class="list-row" data-open-exp="${esc(e.id)}" style="cursor:pointer;">
+            <div style="display:flex;align-items:center;gap:10px;min-width:0;">
+              <div class="row-icon">${icon(cat.icon || 'Ellipsis', 18)}</div>
+              <div style="min-width:0;">
+                <div style="font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(cat.name)}${e.notes ? ' — ' + esc(e.notes) : ''}</div>
+                <div class="small muted">${formatDateFR(e.date)} ${e.clientName ? '• ' + esc(e.clientName) : ''}</div>
+              </div>
+            </div>
+            <div style="text-align:right;flex-shrink:0;">
+              <div class="tabular" style="font-weight:700;">${formatMAD(e.amountCents)}</div>
+              <span class="badge ${e.docStatus === 'justifiee' ? 'badge-success' : (e.docStatus === 'a_justifier' ? 'badge-warning' : 'badge-muted')}">${DOC_STATUS_LABELS[e.docStatus] || 'Enregistrée'}</span>
+            </div>
+          </div>
+        `;
+      }).join('')}
+    </div>
+
+
+  `;
+}
+
+function renderAdvances() {
+  const filter = state.routeParams.filter || 'en_cours';
+  const q = (state.routeParams.q || '').toLowerCase();
+  const filtered = state.advances.filter((a) => {
+    if (filter === 'archives') {
+      if (a.status !== 'regularisee' && a.status !== 'archivee') return false;
+    } else if (filter !== 'all' && a.status !== filter) return false;
+    if (q && !`${a.reference} ${a.mission} ${a.clientName} ${a.location}`.toLowerCase().includes(q)) return false;
+    return true;
+  });
+
+  const cntEnCours = state.advances.filter((a) => a.status === 'en_cours').length;
+  const cntRegul = state.advances.filter((a) => a.status === 'a_regulariser' || a.status === 'releve_transmis').length;
+  const cntArch = state.advances.filter((a) => a.status === 'regularisee' || a.status === 'archivee').length;
+
+  const filters = [
+    ['en_cours', `En cours (${cntEnCours})`],
+    ['a_regulariser', `À régulariser (${cntRegul})`],
+    ['archives', `Archives (${cntArch})`],
+    ['all', `Toutes (${state.advances.length})`]
+  ];
+
+  return `
+    ${renderHeader()}
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
+      <h1 class="page-title" style="margin:0;">Mes avances</h1>
+      <button class="btn btn-primary btn-sm" id="adv-new-btn">${icon('Plus', 16)} Nouvelle avance</button>
+    </div>
+
+    <div class="pills-row">
+      ${filters.map(([k, lbl]) => `<button class="pill ${filter === k ? 'active' : ''}" data-adv-filter="${k}">${lbl}</button>`).join('')}
+    </div>
+
+    <div class="search-box">
+      ${icon('Search', 18)}
+      <input class="input" id="adv-search" placeholder="Rechercher référence, client, lieu..." value="${esc(state.routeParams.q || '')}" />
+    </div>
+
+    ${filtered.length === 0 ? `
+      <div class="card" style="text-align:center;">
+        <div class="muted" style="margin-bottom:10px;">Aucune avance dans cette catégorie.</div>
+        <button class="btn btn-primary btn-sm" id="adv-empty-new">${icon('Plus', 16)} Créer une avance</button>
+      </div>
+    ` : filtered.map((adv) => {
+      const s = FinanceEngine.computeAdvanceSummary(adv.id, state);
+      const isLocked = adv.status === 'regularisee' || adv.status === 'archivee';
+      return `
+        <div class="card" data-open-adv="${esc(adv.id)}" style="cursor:pointer;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+            <strong style="font-size:17px;">${esc(adv.reference)}</strong>
+            <span class="badge ${adv.status === 'regularisee' ? 'badge-success' : (adv.status === 'a_regulariser' ? 'badge-warning' : 'badge-info')}">${ADVANCE_STATUS_LABELS[adv.status]}</span>
+          </div>
+          <div class="small muted" style="margin-top:2px;">${esc(adv.location || adv.clientName || adv.mission)}</div>
+          <div class="balance-hero tabular ${s.balanceCents < 0 ? 'balance-neg' : 'balance-pos'}" style="font-size:28px;margin:10px 0 4px;">${formatMAD(s.balanceCents)}</div>
+          <div class="small muted tabular" style="margin-bottom:12px;">Dépensé : ${formatMAD(s.expensesCents)} / ${formatMAD(s.totalReceivedCents)}</div>
+          ${!isLocked ? `<button class="btn btn-secondary btn-sm btn-block" data-quick-add-exp="${esc(adv.id)}" style="border-radius:999px;">Ajouter une dépense</button>` : ''}
+        </div>
+      `;
+    }).join('')}
+  `;
+}
+
+function renderAdvanceDetail() {
+  const advId = state.routeParams.advanceId;
+  const adv = state.advances.find((a) => a.id === advId);
+  if (!adv) return `<div class="card">Avance introuvable. <button class="link-btn" data-nav="advances">Retour</button></div>`;
+  const s = FinanceEngine.computeAdvanceSummary(advId, state);
+  const tab = state.routeParams.tab || 'expenses';
+  const isReadOnly = adv.status === 'regularisee' || adv.status === 'archivee';
+
+  const exps = state.expenses.filter((e) => e.advanceId === advId);
+  const txs = state.transactions.filter((t) => t.advanceId === advId).sort((a, b) => (b.createdAt || b.date || '').localeCompare(a.createdAt || a.date || ''));
+  const atts = state.attachments.filter((a) => a.advanceId === advId);
+  const logs = state.auditLogs.filter((l) => l.entityId === advId);
+
+  return `
+    <div style="display:flex;align-items:center;gap:8px;margin-bottom:12px;">
+      <button class="icon-btn" id="adv-det-back" aria-label="Retour">${icon('ChevronLeft', 20)}</button>
+      <div style="min-width:0;flex:1;">
+        <div style="display:flex;align-items:center;gap:8px;">
+          <strong style="font-size:18px;">${esc(adv.reference)}</strong>
+          <span class="badge ${adv.status === 'regularisee' ? 'badge-success' : 'badge-info'}">${ADVANCE_STATUS_LABELS[adv.status]}</span>
+        </div>
+        <div class="small muted">${esc(adv.mission)} • ${formatDateFR(adv.date)}</div>
+      </div>
+      ${!isReadOnly ? `<button class="icon-btn" id="det-edit" aria-label="Modifier">${icon('Pencil', 18)}</button>` : ''}
+      ${!isReadOnly && exps.length === 0 ? `<button class="icon-btn" id="det-delete" aria-label="Supprimer l'avance" style="color:var(--error);">${icon('Trash2', 18)}</button>` : ''}
+    </div>
+
+    <div class="card">
+      <div class="small muted">Solde actuel</div>
+      <div class="balance-hero tabular ${s.balanceCents < 0 ? 'balance-neg' : (s.balanceCents === 0 ? 'balance-zero' : 'balance-pos')}" style="margin:4px 0 8px;">${formatMAD(s.balanceCents)}</div>
+      <div class="progress-track"><div class="progress-fill ${s.balanceCents < 0 ? 'fill-err' : (s.totalReceivedCents > 0 && s.balanceCents / s.totalReceivedCents <= 0.2 ? 'fill-warn' : 'fill-teal')}" style="width:${Math.min(100, Math.round(s.spentRatio * 100))}%;"></div></div>
+      <div class="grid-2" style="margin-top:10px;">
+        <div>
+          <div class="small muted">Initial</div>
+          <div class="amount-sec tabular">${formatMAD(s.initialCents)}</div>
+        </div>
+        <div>
+          <div class="small muted">Dépenses</div>
+          <div class="amount-sec tabular">${formatMAD(s.expensesCents)}</div>
+        </div>
+      </div>
+      ${(s.complementsCents || s.reimbursementsCents || s.restitutionsCents || s.transfersInCents || s.transfersOutCents) ? `
+        <div class="small muted tabular" style="margin-top:10px;padding-top:8px;border-top:1px solid var(--border);display:flex;flex-wrap:wrap;gap:10px;">
+          ${s.complementsCents ? `<span>Compléments : +${formatMAD(s.complementsCents)}</span>` : ''}
+          ${s.reimbursementsCents ? `<span>Remboursements : +${formatMAD(s.reimbursementsCents)}</span>` : ''}
+          ${s.restitutionsCents ? `<span>Restitutions : -${formatMAD(s.restitutionsCents)}</span>` : ''}
+          ${(s.transfersInCents - s.transfersOutCents) !== 0 ? `<span>Transferts : ${formatMAD(s.transfersInCents - s.transfersOutCents)}</span>` : ''}
+        </div>
+      ` : ''}
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:8px;margin-bottom:12px;">
+      <div class="grid-2">
+        ${!isReadOnly
+          ? `<button class="btn btn-primary btn-sm" id="det-add-exp">${icon('Plus', 16)} Dépense</button>`
+          : `<button class="btn btn-danger btn-sm" id="det-reopen">${icon('RotateCcw', 16)} Réouvrir</button>`}
+        <button class="btn btn-secondary btn-sm" id="det-pdf">${icon('Download', 16)} Relevé PDF</button>
+      </div>
+      ${!isReadOnly ? `
+        <button class="btn btn-secondary btn-sm btn-block" id="det-close" style="border-color:var(--btn-primary);color:var(--accent);">${icon('CircleCheck', 16)} Clôturer</button>
+        <button class="btn btn-secondary btn-sm btn-block" id="det-comp">${icon('Plus', 16)} Complément d’avance</button>
+      ` : ''}
+    </div>
+
+    <div class="pills-row">
+      <button class="pill ${tab === 'expenses' ? 'active' : ''}" data-det-tab="expenses">Dépenses (${exps.length})</button>
+      <button class="pill ${tab === 'movements' ? 'active' : ''}" data-det-tab="movements">Mouvements (${txs.length})</button>
+      <button class="pill ${tab === 'receipts' ? 'active' : ''}" data-det-tab="receipts">Justificatifs (${atts.length})</button>
+      <button class="pill ${tab === 'history' ? 'active' : ''}" data-det-tab="history">Historique (${logs.length})</button>
+    </div>
+
+    <div class="card card-compact">
+      ${tab === 'expenses' ? (exps.length === 0 ? '<div class="small muted">Aucune dépense.</div>' : exps.map((e) => {
+        const cat = getCategory(e.categoryId);
+        return `
+          <div class="list-row" data-open-exp="${esc(e.id)}" style="cursor:pointer;">
+            <div style="display:flex;align-items:center;gap:10px;min-width:0;">
+              <div class="row-icon">${icon(cat.icon || 'Ellipsis', 18)}</div>
+              <div style="min-width:0;">
+                <div style="font-weight:600;">${esc(cat.name)} ${e.btNumber ? '• BT ' + esc(e.btNumber) : ''}</div>
+                <div class="small muted">${formatDateFR(e.date)} ${e.clientName ? '• ' + esc(e.clientName) : ''}</div>
+              </div>
+            </div>
+            <div style="text-align:right;">
+              <div class="tabular" style="font-weight:700;">${formatMAD(e.amountCents)}</div>
+              <span class="badge ${e.docStatus === 'justifiee' ? 'badge-success' : 'badge-warning'}">${DOC_STATUS_LABELS[e.docStatus]}</span>
+            </div>
+          </div>
+        `;
+      }).join('')) : ''}
+
+      ${tab === 'movements' ? (txs.length === 0 ? '<div class="small muted">Aucun mouvement.</div>' : txs.map((tx) => {
+        const isOut = tx.type === 'depense' || tx.type === 'restitution' || tx.type === 'transfert_sortant';
+        return `
+        <div class="list-row">
+          <div>
+            <div style="font-weight:600;">${esc(tx.notes || (tx.type === 'restitution' ? 'Argent rendu à l’entreprise' : tx.type))}</div>
+            <div class="small muted">${formatDateFR(tx.date)}${tx.mode ? ` • ${esc(tx.mode)}` : ''}</div>
+          </div>
+          <strong class="tabular ${isOut ? 'balance-neg' : 'balance-pos'}">${isOut ? '-' : '+'}${formatMAD(tx.amountCents)}</strong>
+        </div>
+      `; }).join('')) : ''}
+
+      ${tab === 'receipts' ? (atts.length === 0 ? '<div class="small muted">Aucun justificatif.</div>' : `<div class="thumb-grid">${atts.map((a) => `
+        <div class="thumb-item" data-view-att="${esc(a.id)}">${a.mimeType === 'application/pdf' ? 'PDF' : `<img src="${esc(safeMediaSrc(a.dataUrl))}" />`}</div>
+      `).join('')}</div>`) : ''}
+
+      ${tab === 'history' ? (logs.length === 0 ? '<div class="small muted">Aucun historique.</div>' : logs.map((l) => `
+        <div class="list-row">
+          <div>
+            <div style="font-weight:600;">${esc(l.details)}</div>
+            <div class="small muted">${formatDateFR(l.createdAt)}</div>
+          </div>
+        </div>
+      `).join('')) : ''}
+    </div>
+  `;
+}
+
+function renderReports() {
+  const period = state.routeParams.period || 'all';
+  const now = new Date();
+  const filtered = state.expenses.filter((e) => {
+    if (period === 'today') return e.date === todayISO();
+    if (period === 'month') return e.date.slice(0, 7) === todayISO().slice(0, 7);
+    if (period === 'year') return e.date.slice(0, 4) === String(now.getFullYear());
+    return true;
+  });
+
+  const totalExp = filtered.reduce((s, e) => s + e.amountCents, 0);
+  const byCat = {};
+  filtered.forEach((e) => {
+    const c = getCategory(e.categoryId);
+    byCat[c.name] = (byCat[c.name] || 0) + e.amountCents;
+  });
+  const slices = Object.entries(byCat).map(([label, value]) => ({ label, value })).sort((a, b) => b.value - a.value);
+  const barColors = ['#6B8AFF', '#2DD4BF', '#F5B951', '#C084FC', '#F48C72', '#94A3B8'];
+
+  const byMonth = {};
+  filtered.forEach((e) => {
+    const m = e.date.slice(0, 7);
+    byMonth[m] = (byMonth[m] || 0) + e.amountCents;
+  });
+  const bars = Object.entries(byMonth).sort().slice(-6).map(([m, value]) => ({ label: m.slice(5) + '/' + m.slice(2, 4), value }));
+
+  return `
+    ${renderHeader()}
+    <h1 class="page-title">Rapports et statistiques</h1>
+    <div class="pills-row" style="margin-top:8px;align-items:center;">
+      <button type="button" class="pill active" id="rep-period-sheet-btn">
+        ${{ all: 'Toutes', today: 'Aujourd’hui', month: 'Ce mois', year: 'Cette année' }[period] || 'Toutes'} ▾
+      </button>
+      ${[['all', 'Toutes'], ['today', 'Aujourd’hui'], ['month', 'Ce mois'], ['year', 'Cette année']].map(([k, l]) => `
+        <button class="pill ${period === k ? 'active' : ''}" data-rep-period="${k}">${l}</button>
+      `).join('')}
+    </div>
+
+    <div class="balance-hero tabular" style="font-size:30px;margin:6px 0 16px;">${formatMAD(totalExp)}</div>
+
+    <div style="margin-bottom:18px;">
+      ${slices.length === 0 ? '<div class="card card-compact small muted">Aucune dépense sur cette période.</div>' : slices.map((s, i) => {
+        const pct = totalExp > 0 ? Math.max(4, Math.round((s.value / totalExp) * 100)) : 0;
+        return `
+          <div class="cat-bar-row">
+            <div class="cat-bar-top"><span>${esc(s.label)}</span><strong class="tabular">${formatMAD(s.value)}</strong></div>
+            <div class="cat-bar-track"><div class="cat-bar-fill" style="width:${pct}%;background:${barColors[i % barColors.length]};"></div></div>
+          </div>
+        `;
+      }).join('')}
+    </div>
+
+    <button class="settings-row" id="rep-open-receivables" style="margin-bottom:8px;">
+      <span class="settings-row-left" style="flex:1;min-width:0;">${icon('Wallet', 20)}<span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">À récupérer de la société</span></span>
+      <span style="display:flex;align-items:center;gap:8px;white-space:nowrap;flex-shrink:0;">
+        ${(() => {
+          const owed = FinanceEngine.computePersonalPool(state).remainingOwedCents;
+          const col = owed > 0 ? 'var(--warning)' : (owed < 0 ? 'var(--error)' : 'var(--accent)');
+          return `<strong class="tabular" style="font-size:14px;color:${col};">${formatMAD(owed)}</strong>`;
+        })()}
+        ${icon('ChevronRight', 18)}
+      </span>
+    </button>
+    <button class="settings-row" id="rep-open-advances" style="margin-bottom:14px;">
+      <span class="settings-row-left" style="flex:1;min-width:0;">${icon('ArrowLeftRight', 20)}<span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">À restituer à la société</span></span>
+      <span style="display:flex;align-items:center;gap:8px;white-space:nowrap;flex-shrink:0;">
+        ${(() => {
+          const toReturn = state.advances
+            .filter((a) => a.status !== 'regularisee' && a.status !== 'archivee')
+            .reduce((sum, a) => {
+              const s = FinanceEngine.computeAdvanceSummary(a.id, state);
+              return sum + (s && s.balanceCents > 0 ? s.balanceCents : 0);
+            }, 0);
+          const col = toReturn > 0 ? 'var(--warning)' : 'var(--accent)';
+          return `<strong class="tabular" style="font-size:14px;color:${col};">${formatMAD(toReturn)}</strong>`;
+        })()}
+        ${icon('ChevronRight', 18)}
+      </span>
+    </button>
+
+    <div class="card card-compact" style="margin-bottom:14px;">
+      <button type="button" class="settings-row" id="rep-advance-filter" style="margin-bottom:10px;">
+        <span class="settings-row-left" style="flex:1;min-width:0;">${icon('Hash', 20)}<span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Numéro d’avance</span></span>
+        <span style="display:flex;align-items:center;gap:8px;white-space:nowrap;flex-shrink:0;">
+          ${(() => {
+            const selAdv = state.routeParams.advanceId ? state.advances.find((a) => a.id === state.routeParams.advanceId) : null;
+            return selAdv
+              ? `<span class="badge badge-info">N° ${esc(selAdv.reference)}</span>`
+              : `<span class="small muted">Toutes (période)</span>`;
+          })()}
+          ${icon('ChevronRight', 18)}
+        </span>
+      </button>
+      <button type="button" class="settings-row" id="rep-pdf-official" style="margin-bottom:10px;">
+        <span class="settings-row-left">${icon('ReceiptText', 20)}<span>Relevé de frais (PDF)</span></span>
+        ${icon('ChevronRight', 18)}
+      </button>
+      <div class="grid-3">
+        <button type="button" class="btn btn-secondary btn-sm" id="rep-pdf-receipts" style="min-height:42px;white-space:nowrap;">${icon('Images', 16)} Justificatifs</button>
+        <button type="button" class="btn btn-secondary btn-sm" id="rep-xlsx" style="min-height:42px;white-space:nowrap;">${icon('FileSpreadsheet', 16)} Excel</button>
+        <button type="button" class="btn btn-secondary btn-sm" id="rep-csv" style="min-height:42px;white-space:nowrap;">${icon('Download', 16)} CSV</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3 class="section-title" style="margin-bottom:12px;">Répartition par catégorie</h3>
+      ${renderPieChartSvg(slices)}
+    </div>
+
+    <div class="card">
+      <h3 class="section-title" style="margin-bottom:12px;">Dépenses mensuelles</h3>
+      ${renderBarChartSvg(bars)}
+    </div>
+  `;
+}
+
+function renderReceiptsCenter() {
+  const filter = state.routeParams.filter || 'all';
+  const exps = state.expenses.filter((e) => filter === 'all' || e.docStatus === filter);
+  return `
+    <div style="display:flex;align-items:center;gap:8px;margin-bottom:12px;">
+      <button class="icon-btn" data-nav="home">${icon('ChevronLeft', 20)}</button>
+      <h1 class="page-title" style="margin:0;">Centre des justificatifs</h1>
+    </div>
+    <div class="pills-row">
+      ${[['all', 'Toutes'], ['a_justifier', 'À justifier'], ['enregistree', 'Enregistrées'], ['justifiee', 'Justifiées']].map(([k, l]) => `
+        <button class="pill ${filter === k ? 'active' : ''}" data-rec-filter="${k}">${l}</button>
+      `).join('')}
+    </div>
+    <div class="card card-compact">
+      ${exps.length === 0 ? '<div class="small muted">Aucune dépense dans cette catégorie.</div>' : exps.map((e) => {
+        const atts = state.attachments.filter((a) => a.expenseId === e.id);
+        return `
+          <div class="list-row" data-open-exp="${esc(e.id)}" style="cursor:pointer;">
+            <div>
+              <div style="font-weight:600;">${esc(getCategory(e.categoryId).name)} — ${formatMAD(e.amountCents)}</div>
+              <div class="small muted">${formatDateFR(e.date)} • ${atts.length} pièce(s)</div>
+            </div>
+            <span class="badge ${e.docStatus === 'justifiee' ? 'badge-success' : (e.docStatus === 'a_justifier' ? 'badge-warning' : 'badge-muted')}">${DOC_STATUS_LABELS[e.docStatus] || 'Enregistrée'}</span>
+          </div>
+        `;
+      }).join('')}
+    </div>
+  `;
+}
+
+function renderLedger() {
+  return `
+    <div style="display:flex;align-items:center;gap:8px;margin-bottom:12px;">
+      <button class="icon-btn" data-nav="home">${icon('ChevronLeft', 20)}</button>
+      <h1 class="page-title" style="margin:0;">Journal des mouvements</h1>
+    </div>
+    <div class="card card-compact">
+      ${state.transactions.length === 0 ? '<div class="small muted">Aucun mouvement financier.</div>' : state.transactions.map((tx) => {
+        const isOut = tx.type === 'depense' || tx.type === 'restitution' || tx.type === 'transfert_sortant';
+        const isTransfer = tx.type.startsWith('transfert');
+        return `
+          <div class="list-row">
+            <div>
+              <div style="font-weight:600;">${esc(tx.notes || tx.type)}</div>
+              <div class="small muted">${formatDateFR(tx.date)}</div>
+            </div>
+            <strong class="tabular" style="color:var(--${isTransfer ? 'info' : (isOut ? 'error' : 'success')});">${isOut ? '-' : '+'}${formatMAD(tx.amountCents)}</strong>
+          </div>
+        `;
+      }).join('')}
+    </div>
+  `;
+}
+
+function renderReceivablesPage() {
+  const p = FinanceEngine.computePersonalPool(state);
+  const pct = p.advancedByMeCents > 0 ? Math.min(100, Math.round((p.reimbursedByCompanyCents / p.advancedByMeCents) * 100)) : 100;
+  return `
+    <div style="position:sticky;top:0;z-index:30;background:var(--bg-main);padding:6px 0 12px;margin:-4px 0 10px;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:10px;">
+      <button type="button" class="icon-btn" id="rec-back" aria-label="Retour">${icon('ChevronLeft', 20)}</button>
+      <h1 class="section-title" style="flex:1;margin:0;font-size:19px;">À récupérer de la société</h1>
+      <span class="badge ${p.remainingOwedCents > 0 ? 'badge-warning' : 'badge-success'}">${p.remainingOwedCents > 0 ? 'En attente' : 'Soldé'}</span>
+    </div>
+
+    <div class="card">
+      <div class="small muted">Reste à me rembourser</div>
+      <div class="balance-hero tabular ${p.remainingOwedCents > 0 ? 'balance-neg' : 'balance-pos'}" style="margin:6px 0 2px;">${formatMAD(p.remainingOwedCents, false)}</div>
+      <div class="small muted" style="font-weight:600;margin-bottom:8px;">MAD</div>
+      <div class="progress-track"><div class="progress-fill ${p.remainingOwedCents > 0 ? 'fill-warn' : 'fill-teal'}" style="width:${pct}%;"></div></div>
+      <div class="grid-2" style="margin-top:12px;">
+        <div><div class="small muted">Cumul avancé</div><div class="amount-sec tabular">${formatMAD(p.advancedByMeCents)}</div></div>
+        <div><div class="small muted">Remboursé par la société</div><div class="amount-sec tabular balance-pos">${formatMAD(p.reimbursedByCompanyCents)}</div></div>
+      </div>
+      <button type="button" class="btn btn-primary btn-block" id="rec-add-reimb" style="margin-top:14px;">${icon('Plus', 18)} Enregistrer un remboursement</button>
+    </div>
+
+    <div class="section-header" style="margin-top:14px;">
+      <h2 class="section-title">Avances clôturées en dépassement (${p.sources.length})</h2>
+    </div>
+    ${p.sources.length === 0 ? '<div class="card card-compact small muted">Aucune avance clôturée avec solde négatif.</div>' : p.sources.map((s) => `
+      <div class="card card-compact" data-open-adv="${esc(s.advanceId)}" style="cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:8px;">
+        <div style="min-width:0;">
+          <strong>${esc(s.reference)}</strong>
+          <div class="small muted">${esc(s.mission || '')} • ${formatDateFR(s.date)}</div>
+        </div>
+        <div style="display:flex;align-items:center;gap:6px;">
+          <strong class="tabular" style="color:var(--warning);">+${formatMAD(s.amountCents)}</strong>
+          <span style="color:var(--text-secondary);">${icon('ChevronRight', 15)}</span>
+        </div>
+      </div>
+    `).join('')}
+
+    <div class="section-header" style="margin-top:14px;">
+      <h2 class="section-title">Remboursements reçus (${p.reimbursements.length})</h2>
+    </div>
+    ${p.reimbursements.length === 0 ? '<div class="card card-compact small muted">Aucun remboursement enregistré pour le moment.</div>' : p.reimbursements.map((r) => `
+      <div class="card card-compact" style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+        <div style="min-width:0;flex:1;">
+          <strong>${formatDateFR(r.date)} • ${esc(r.mode || 'Virement')}</strong>
+          ${r.notes ? `<div class="small muted">${esc(r.notes)}</div>` : ''}
+        </div>
+        <strong class="tabular balance-pos">-${formatMAD(r.amountCents)}</strong>
+        <button type="button" class="icon-btn" data-del-rec-reimb="${esc(r.id)}" style="color:var(--error);">${icon('Trash2', 15)}</button>
+      </div>
+    `).join('')}
+  `;
+}
+
+
+function openClientsModal(searchQuery = '') {
+  const q = (searchQuery || '').toLowerCase();
+  const filtered = state.clients.filter((c) => !q || `${c.name} ${c.city || ''}`.toLowerCase().includes(q));
+  showModal(`Clients et sites (${state.clients.length})`, `
+    <div class="search-box" style="margin-bottom:12px;">
+      ${icon('Search', 18)}
+      <input class="input" id="cm-search" placeholder="Rechercher un client ou une ville..." value="${esc(searchQuery || '')}" />
+    </div>
+    ${filtered.length === 0 ? `
+      <div class="card card-compact" style="text-align:center;">
+        <div class="small muted">${state.clients.length === 0 ? 'Aucun client enregistré pour le moment.' : 'Aucun client ne correspond à cette recherche.'}</div>
+      </div>
+    ` : `<div class="set-group">
+      ${filtered.map((c) => `
+        <div class="set-row" style="cursor:default;">
+          <span class="set-ico set-ico-em">${icon('Building2', 17)}</span>
+          <span class="set-row-text">
+            <span class="set-row-title" style="display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(c.name)}</span>
+            <span class="set-row-sub" style="display:block;">${esc(c.city || 'Ville non renseignée')} • ${state.expenses.filter((e) => (e.clientName || '').toLowerCase() === c.name.toLowerCase()).length} dépense(s)</span>
+          </span>
+          <span style="display:flex;gap:6px;flex-shrink:0;">
+            <button type="button" class="btn btn-secondary btn-sm" data-cm-edit="${esc(c.id)}" aria-label="Modifier">${icon('Pencil', 14)}</button>
+            <button type="button" class="btn btn-danger btn-sm" data-cm-del="${esc(c.id)}" aria-label="Supprimer">${icon('Trash2', 14)}</button>
+          </span>
+        </div>
+      `).join('')}
+    </div>`}
+  `, `
+    <button type="button" class="btn btn-secondary" style="flex:1;" data-close-modal="1">Fermer</button>
+    <button type="button" class="btn btn-primary" style="flex:2;" id="cm-add-btn">${icon('Plus', 16)} Ajouter un client</button>
+  `);
+
+  const srch = document.getElementById('cm-search');
+  if (srch) srch.oninput = (e) => {
+    const val = e.target.value;
+    openClientsModal(val);
+    const inp = document.getElementById('cm-search');
+    if (inp) { inp.focus(); inp.setSelectionRange(val.length, val.length); }
+  };
+  const addBtn = document.getElementById('cm-add-btn');
+  if (addBtn) addBtn.onclick = () => openClientFormModal(null);
+  document.querySelectorAll('[data-cm-edit]').forEach((b) => {
+    b.onclick = () => {
+      const c = state.clients.find((x) => x.id === b.getAttribute('data-cm-edit'));
+      if (c) openClientFormModal(c);
+    };
+  });
+  document.querySelectorAll('[data-cm-del]').forEach((b) => {
+    b.onclick = () => {
+      const c = state.clients.find((x) => x.id === b.getAttribute('data-cm-del'));
+      if (!c) return;
+      confirmAction('Supprimer le client', `Supprimer « ${c.name} » de la liste des clients ?`, async () => {
+        await BMDB.atomic(['clients'], (s) => s.clients.delete(c.id));
+        await loadState();
+        toast('Client supprimé.', 'ok');
+        openClientsModal(searchQuery);
+      });
+    };
+  });
+}
+
+function renderSettings() {
+  const prof = state.settings.profile || {};
+  const pref = state.settings.preferences || {};
+  const sec = state.settings.security || {};
+  const drive = getDriveConfig();
+  const driveConfigured = isDriveConnected(drive);
+  const fullName = (prof.fullName || 'BOUCHICHI Mohamed').trim();
+  const role = (prof.role || 'Technicien électromécanicien').trim();
+  const initials = fullName.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('') || 'BM';
+  const themeLbl = pref.theme === 'light' ? 'Clair' : pref.theme === 'auto' ? 'Auto' : 'Sombre';
+  const driveBadge = !driveConfigured
+    ? '<span class="set-badge set-b-muted">Non connecté</span>'
+    : drive.pendingSync
+      ? '<span class="set-badge set-b-warn">En attente</span>'
+      : '<span class="set-badge set-b-ok">À jour</span>';
+  const driveSub = drive.lastSyncAt
+    ? `Synchro auto 1×/jour · ${formatDateFR(drive.lastSyncAt)}`
+    : 'Synchro auto 1×/jour si modifié';
+  const trashDays = pref.trashRetentionDays || 15;
+  return `
+    ${renderHeader()}
+    <h1 class="page-title" style="margin-bottom:12px;">Réglages</h1>
+
+    <button class="set-profile-card" id="set-profile" type="button">
+      <div class="set-avatar">${esc(initials)}</div>
+      <div style="flex:1;min-width:0;">
+        <div style="font-weight:700;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(fullName)}</div>
+        <div class="small muted" style="margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(role)}</div>
+      </div>
+      <span class="set-prof-edit">Modifier</span>
+    </button>
+
+    <div class="set-stats-strip">
+      <div class="set-stat-pill">
+        <div class="set-stat-val">${state.advances.length}</div>
+        <div class="set-stat-lbl">Avances</div>
+      </div>
+      <div class="set-stat-pill">
+        <div class="set-stat-val">${state.expenses.length}</div>
+        <div class="set-stat-lbl">Dépenses</div>
+      </div>
+      <div class="set-stat-pill">
+        <div class="set-stat-val">${state.attachments.length}</div>
+        <div class="set-stat-lbl">Justificatifs</div>
+      </div>
+    </div>
+
+    <div class="set-sec-label">Activité &amp; référentiels</div>
+    <div class="set-group">
+      <button class="set-row" id="set-clients" type="button">
+        <span class="set-ico set-ico-em">${icon('Building2', 18)}</span>
+        <span class="set-row-text">
+          <span class="set-row-title" style="display:block;">Clients et sites</span>
+          <span class="set-row-sub" style="display:block;">${state.clients.length} client(s) enregistré(s)</span>
+        </span>
+        ${icon('ChevronRight', 16, 'muted')}
+      </button>
+      <button class="set-row" id="set-cats" type="button">
+        <span class="set-ico set-ico-bl">${icon('ClipboardList', 18)}</span>
+        <span class="set-row-text">
+          <span class="set-row-title" style="display:block;">Catégories de dépenses</span>
+          <span class="set-row-sub" style="display:block;">${state.categories.length} catégories actives</span>
+        </span>
+        ${icon('ChevronRight', 16, 'muted')}
+      </button>
+    </div>
+
+    <div class="set-sec-label">Données &amp; sauvegarde</div>
+    <div class="set-group">
+      <button class="set-row" id="set-backup" type="button">
+        <span class="set-ico set-ico-em">${icon('Cloud', 18)}</span>
+        <span class="set-row-text">
+          <span class="set-row-title" style="display:block;">Sauvegarde Google Drive</span>
+          <span class="set-row-sub" style="display:block;">${esc(driveSub)}</span>
+        </span>
+        ${driveBadge}
+        ${icon('ChevronRight', 16, 'muted')}
+      </button>
+      <button class="set-row" id="set-trash" type="button">
+        <span class="set-ico set-ico-rd">${icon('Trash2', 18)}</span>
+        <span class="set-row-text">
+          <span class="set-row-title" style="display:block;">Corbeille</span>
+          <span class="set-row-sub" style="display:block;">Vidage automatique après ${trashDays} jours</span>
+        </span>
+        <span class="set-badge set-b-muted">${state.trash.length}</span>
+        ${icon('ChevronRight', 16, 'muted')}
+      </button>
+    </div>
+
+    <div class="set-sec-label">Apparence &amp; sécurité</div>
+    <div class="set-group">
+      <button class="set-row" id="set-theme" type="button">
+        <span class="set-ico set-ico-am">${icon(pref.theme === 'light' ? 'Sun' : 'Moon', 18)}</span>
+        <span class="set-row-text">
+          <span class="set-row-title" style="display:block;">Apparence</span>
+          <span class="set-row-sub" style="display:block;">Thème de l’application</span>
+        </span>
+        <span class="set-badge set-b-muted">${themeLbl}</span>
+        ${icon('ChevronRight', 16, 'muted')}
+      </button>
+      <button class="set-row" id="set-security" type="button">
+        <span class="set-ico set-ico-bl">${icon('LockKeyhole', 18)}</span>
+        <span class="set-row-text">
+          <span class="set-row-title" style="display:block;">Sécurité (Code PIN)</span>
+          <span class="set-row-sub" style="display:block;">Verrouillage automatique</span>
+        </span>
+        <span class="set-badge ${sec.pinEnabled ? 'set-b-ok' : 'set-b-muted'}">${sec.pinEnabled ? 'Actif' : 'Inactif'}</span>
+        ${icon('ChevronRight', 16, 'muted')}
+      </button>
+    </div>
+
+    <div class="set-sec-label">Informations</div>
+    <div class="set-group">
+      <button class="set-row" id="set-about" type="button">
+        <span class="set-ico set-ico-em">${icon('ShieldCheck', 18)}</span>
+        <span class="set-row-text">
+          <span class="set-row-title" style="display:block;">À propos de BM-SPEND</span>
+          <span class="set-row-sub" style="display:block;">Version ${APP_VERSION} • Android native</span>
+        </span>
+        ${icon('ChevronRight', 16, 'muted')}
+      </button>
+    </div>
+
+    <div class="small muted" style="text-align:center;margin-top:16px;">BM-SPEND v${APP_VERSION} • Développeur : <strong>BOUCHICHI Mohamed</strong></div>
+  `;
+}
+
+function renderBottomNav() {
+  const r = state.route;
+  const showFab = (r === 'home' || r === 'advances');
+  return `
+    ${showFab ? `<button type="button" class="fab-btn" id="nav-add-expense" aria-label="Ajouter une dépense">${icon('Plus', 20)}<span>Dépense</span></button>` : ''}
+    <nav class="bottom-nav" aria-label="Navigation principale">
+      <div class="bottom-nav-inner m3-nav">
+        <button class="nav-item ${r === 'home' ? 'active' : ''}" data-nav="home"><span class="nav-pill">${icon('House', 20)}</span><span>Accueil</span></button>
+        <button class="nav-item ${r === 'advances' || r === 'advance-detail' ? 'active' : ''}" data-nav="advances"><span class="nav-pill">${icon('Wallet', 20)}</span><span>Avances</span></button>
+        <button class="nav-item ${r === 'reports' ? 'active' : ''}" data-nav="reports"><span class="nav-pill">${icon('ChartNoAxesColumnIncreasing', 20)}</span><span>Rapports</span></button>
+        <button class="nav-item ${r === 'settings' ? 'active' : ''}" data-nav="settings"><span class="nav-pill">${icon('Settings', 20)}</span><span>Réglages</span></button>
+      </div>
+    </nav>
+  `;
+}
+
+function lockApp() {
+  state.locked = true;
+  state.pinInput = '';
+  state.lockEpoch = (state.lockEpoch || 0) + 1;
+  closeModal();
+  render();
+}
+
+function renderPinLockScreen() {
+  const pinLen = state.settings?.security?.pinLength || null;
+  const dotCount = pinLen || Math.max(4, state.pinInput.length);
+  const dots = Array.from({ length: dotCount }, (_, i) => `<div class="pin-dot ${i < state.pinInput.length ? 'filled' : ''}"></div>`).join('');
+  return `
+    <div class="pin-screen">
+      <div class="brand-logo" style="width:56px;height:56px;margin-bottom:14px;">${icon('LockKeyhole', 28)}</div>
+      <h2 style="margin:0 0 6px;">BM-SPEND verrouillé</h2>
+      <p class="small muted" style="margin:0;">${pinLen ? `Saisissez votre code PIN (${pinLen} chiffres)` : 'Saisissez votre code PIN (4 à 8 chiffres) puis OK'}</p>
+      <div class="pin-dots">${dots}</div>
+      <div class="pin-pad">
+        ${[1, 2, 3, 4, 5, 6, 7, 8, 9, 'C', 0, '←'].map((k) => `<button class="pin-key" data-pin-key="${k}">${k}</button>`).join('')}
+      </div>
+      ${state.pinInput.length >= 4 ? `<button class="btn btn-primary" style="margin-top:16px;min-width:160px;" id="pin-submit-btn">Valider</button>` : ''}
+      <button type="button" class="link-btn" id="pin-forgot-btn" style="margin-top:16px;font-size:13px;">Code PIN oublié ?</button>
+    </div>
+  `;
+}
+
+/* =========================================================================
+   17. MAIN RENDER & EVENT WIRING
+   ========================================================================= */
+function render() {
+  const app = document.getElementById('app');
+  if (state.locked) {
+    app.innerHTML = renderPinLockScreen();
+    app.querySelectorAll('[data-pin-key]').forEach((btn) => {
+      btn.onclick = async () => {
+        const k = btn.getAttribute('data-pin-key');
+        if (k === 'C') state.pinInput = '';
+        else if (k === '←') state.pinInput = state.pinInput.slice(0, -1);
+        else if (state.pinInput.length < 8) state.pinInput += k;
+
+        const sec = state.settings.security;
+        const tryUnlock = async (explicitSubmit = false) => {
+          if (state.pinInput.length < 4) { render(); return; }
+          if (sec.lockUntil && Date.now() < sec.lockUntil) {
+            toast('Trop de tentatives. Patientez quelques secondes.', 'err');
+            state.pinInput = '';
+            render();
+            return;
+          }
+          const { hash } = await SecurityEngine.hashPin(state.pinInput, sec.pinSalt);
+          if (hash === sec.pinHash) {
+            state.locked = false;
+            if (!sec.pinLength) state.settings.security.pinLength = state.pinInput.length;
+            state.pinInput = '';
+            state.settings.security.failedAttempts = 0;
+            await BMDB.put('settings', state.settings);
+            render();
+            return;
+          }
+          const shouldFail = explicitSubmit || (sec.pinLength && state.pinInput.length >= sec.pinLength) || state.pinInput.length >= 8;
+          if (shouldFail) {
+            sec.failedAttempts = (sec.failedAttempts || 0) + 1;
+            if (sec.failedAttempts >= 5) sec.lockUntil = Date.now() + 30000;
+            await BMDB.put('settings', state.settings);
+            toast('Code PIN incorrect.', 'err');
+            state.pinInput = '';
+          }
+          render();
+        };
+        await tryUnlock(false);
+      };
+    });
+    const forgotBtn = document.getElementById('pin-forgot-btn');
+    if (forgotBtn) {
+      forgotBtn.onclick = () => {
+        const sec = state.settings.security || {};
+        if (sec.recoveryQuestion && sec.recoveryHash) {
+          showModal('Réinitialiser le code PIN', `
+            <p class="small muted" style="margin-top:0;">Répondez à votre question secrète pour déverrouiller l’application (vos données restent intactes).</p>
+            <div class="card card-compact" style="margin-bottom:10px;"><strong>${esc(sec.recoveryQuestion)}</strong></div>
+            <div class="field"><label>Votre réponse</label><input class="input" type="password" id="rec-ans-input" autofocus /></div>
+          `, `
+            <button type="button" class="btn btn-secondary" style="flex:1;" data-close-modal="1">Retour</button>
+            <button type="button" class="btn btn-primary" style="flex:2;" id="rec-ans-ok">Déverrouiller</button>
+          `);
+          document.getElementById('rec-ans-ok').onclick = async () => {
+            const ans = (document.getElementById('rec-ans-input').value || '').trim().toLowerCase();
+            const { hash } = await SecurityEngine.hashPin(ans, sec.recoverySalt);
+            if (hash !== sec.recoveryHash) { toast('Réponse secrète incorrecte.', 'err'); return; }
+            state.settings.security = { ...sec, pinEnabled: false, pinHash: '', pinSalt: '', pinLength: null, failedAttempts: 0, lockUntil: 0 };
+            state.locked = false;
+            state.pinInput = '';
+            await BMDB.put('settings', state.settings);
+            closeModal();
+            toast('Code PIN réinitialisé. Vous pouvez en définir un nouveau dans Réglages.', 'ok');
+            render();
+          };
+        } else {
+          showModal('Code PIN oublié', `
+            <p class="small muted" style="margin-top:0;">Aucune question de récupération n’a été configurée sur ce code PIN. Vous pouvez le désactiver maintenant pour accéder à vos données, puis en définir un nouveau avec une question secrète.</p>
+          `, `
+            <button type="button" class="btn btn-secondary" style="flex:1;" data-close-modal="1">Retour</button>
+            <button type="button" class="btn btn-danger" style="flex:1;" id="rec-force-reset">Réinitialiser le PIN</button>
+          `);
+          document.getElementById('rec-force-reset').onclick = async () => {
+            state.settings.security = { ...sec, pinEnabled: false, pinHash: '', pinSalt: '', pinLength: null, failedAttempts: 0, lockUntil: 0 };
+            state.locked = false;
+            state.pinInput = '';
+            await BMDB.put('settings', state.settings);
+            closeModal();
+            toast('Code PIN réinitialisé. Aucune donnée n’a été effacée.', 'ok');
+            render();
+          };
+        }
+      };
+    }
+    const pinSub = document.getElementById('pin-submit-btn');
+    if (pinSub) {
+      pinSub.onclick = async () => {
+        const sec = state.settings.security;
+        if (state.pinInput.length < 4) return;
+        const { hash } = await SecurityEngine.hashPin(state.pinInput, sec.pinSalt);
+        if (hash === sec.pinHash) {
+          state.locked = false;
+          if (!sec.pinLength) state.settings.security.pinLength = state.pinInput.length;
+          state.pinInput = '';
+          state.settings.security.failedAttempts = 0;
+          await BMDB.put('settings', state.settings);
+        } else {
+          sec.failedAttempts = (sec.failedAttempts || 0) + 1;
+          if (sec.failedAttempts >= 5) sec.lockUntil = Date.now() + 30000;
+          await BMDB.put('settings', state.settings);
+          toast('Code PIN incorrect.', 'err');
+          state.pinInput = '';
+        }
+        render();
+      };
+    }
+    return;
+  }
+
+  let pageHtml = '';
+  if (state.route === 'home') pageHtml = renderHome();
+  else if (state.route === 'advances') pageHtml = renderAdvances();
+  else if (state.route === 'advance-detail') pageHtml = renderAdvanceDetail();
+  else if (state.route === 'reports') pageHtml = renderReports();
+  else if (state.route === 'receipts') pageHtml = renderReceiptsCenter();
+  else if (state.route === 'ledger') pageHtml = renderLedger();
+  else if (state.route === 'receivables') pageHtml = renderReceivablesPage();
+  else if (state.route === 'settings') pageHtml = renderSettings();
+
+  const animCls = pendingSwipeAnim === 'next' ? ' swipe-next' : (pendingSwipeAnim === 'prev' ? ' swipe-prev' : '');
+  pendingSwipeAnim = '';
+  const hdrCls = SWIPE_TABS.includes(state.route) ? ' has-fixed-header' : '';
+  app.innerHTML = `<main class="app-shell${hdrCls}${animCls}">${pageHtml}</main>${renderBottomNav()}`;
+  initSwipeNavigation();
+  bindEvents();
+}
+
+function bindEvents() {
+  // Bottom Nav
+  document.querySelectorAll('[data-nav]').forEach((b) => {
+    b.onclick = () => navigate(b.getAttribute('data-nav'));
+  });
+  const addBtn = document.getElementById('nav-add-expense');
+  if (addBtn) addBtn.onclick = () => openExpenseModal();
+
+  // Header
+  const bell = document.getElementById('hdr-bell-btn');
+  if (bell) bell.onclick = () => {
+    const alerts = FinanceEngine.computeSmartAlerts(state);
+    showModal('Notifications', alerts.length === 0
+      ? '<p class="small muted">Aucune alerte active. Tout est en ordre.</p>'
+      : alerts.map((al, i) => `<div class="card card-compact" data-bell-alert="${i}" style="cursor:pointer;border-left:4px solid var(--${al.type === 'error' ? 'error' : al.type === 'warning' ? 'warning' : 'info'});"><strong>${esc(al.title)}</strong><div class="small muted">${esc(al.text)}</div></div>`).join('')
+    );
+    document.querySelectorAll('[data-bell-alert]').forEach((el) => {
+      el.onclick = () => {
+        const al = alerts[parseInt(el.getAttribute('data-bell-alert'), 10)];
+        closeModal();
+        if (al && al.action) al.action();
+      };
+    });
+  };
+
+  // Home bindings
+  const bindClick = (id, fn) => { const el = document.getElementById(id); if (el) el.onclick = fn; };
+  bindClick('kpi-active-adv', () => navigate('advances', { filter: 'en_cours' }));
+  bindClick('kpi-missing', () => navigate('receipts', { filter: 'a_justifier' }));
+  bindClick('qa-missing', () => navigate('receipts', { filter: 'a_justifier' }));
+  bindClick('home-see-advs', () => navigate('advances'));
+  bindClick('home-see-ledger', () => navigate('ledger'));
+  bindClick('empty-new-adv', () => openAdvanceModal());
+  bindClick('home-open-receivables', () => navigate('receivables'));
+  bindClick('home-open-return', () => navigate('advances'));
+  bindClick('rep-open-receivables', () => navigate('receivables', { from: 'reports' }));
+  bindClick('rec-back', () => navigate(state.routeParams.from === 'reports' ? 'reports' : 'home'));
+  bindClick('rec-add-reimb', () => openPersonalReimbursementModal());
+  document.querySelectorAll('[data-del-rec-reimb]').forEach((btn) => {
+    btn.onclick = async () => {
+      const id = btn.getAttribute('data-del-rec-reimb');
+      await BMDB.atomic(['transactions', 'auditLogs'], (s) => {
+        s.transactions.delete(id);
+        s.auditLogs.put({ id: uid('log'), entityType: 'personal_pool', entityId: id, action: 'delete_remboursement', details: 'Suppression remboursement société', createdAt: nowIso(), updatedAt: nowIso() });
+      });
+      await loadState();
+      toast('Remboursement supprimé.', 'ok');
+      render();
+    };
+  });
+
+  document.querySelectorAll('[data-quick-add-exp]').forEach((b) => {
+    b.onclick = (e) => { e.stopPropagation(); openExpenseModal({ advanceId: b.getAttribute('data-quick-add-exp') }); };
+  });
+  document.querySelectorAll('[data-open-adv]').forEach((el) => {
+    el.onclick = () => navigate('advance-detail', { advanceId: el.getAttribute('data-open-adv') });
+  });
+  document.querySelectorAll('[data-open-exp]').forEach((el) => {
+    el.onclick = () => {
+      const exp = state.expenses.find((x) => x.id === el.getAttribute('data-open-exp'));
+      if (exp) openExpenseActionSheet(exp);
+    };
+  });
+
+  // Advances
+  bindClick('adv-new-btn', () => openAdvanceModal());
+  bindClick('adv-empty-new', () => openAdvanceModal());
+  const advSearch = document.getElementById('adv-search');
+  if (advSearch) advSearch.oninput = (e) => {
+    state.routeParams.q = e.target.value;
+    render();
+    const inp = document.getElementById('adv-search');
+    if (inp) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
+  };
+  document.querySelectorAll('[data-adv-filter]').forEach((b) => {
+    b.onclick = () => navigate('advances', { filter: b.getAttribute('data-adv-filter'), q: state.routeParams.q || '' });
+  });
+
+  // Advance detail
+  bindClick('adv-det-back', () => navigate('advances'));
+  const advId = state.routeParams.advanceId;
+  bindClick('det-add-exp', () => openExpenseModal({ advanceId: advId }));
+  bindClick('det-edit', () => openAdvanceModal(state.advances.find((a) => a.id === advId)));
+  bindClick('det-delete', () => {
+    const a = state.advances.find((x) => x.id === advId);
+    if (!a) return;
+    const isLocked = a.status === 'regularisee' || a.status === 'archivee';
+    const hasExp = state.expenses.some((e) => e.advanceId === advId);
+    if (isLocked || hasExp) {
+      toast('Seules les avances non clôturées avec 0 dépense peuvent être supprimées.', 'err');
+      return;
+    }
+    showModal(`Supprimer ${a.reference}`, `
+      <p>Voulez-vous supprimer définitivement l’avance <strong>${esc(a.reference)}</strong> (${formatMAD(a.initialAmountCents)}) ?</p>
+      <p class="small muted">Cette avance n’est pas clôturée et ne contient aucune dépense.</p>
+    `, `
+      <button class="btn btn-secondary" style="flex:1" id="del-adv-cancel">Annuler</button>
+      <button class="btn btn-danger" style="flex:2" id="del-adv-confirm">${icon('Trash2', 16)} Supprimer</button>
+    `);
+    document.getElementById('del-adv-cancel').onclick = closeModal;
+    document.getElementById('del-adv-confirm').onclick = async () => {
+      const t = nowIso();
+      const relTxs = state.transactions.filter((tx) => tx.advanceId === a.id);
+      const relAtts = state.attachments.filter((at) => at.advanceId === a.id);
+      await BMDB.atomic(['advances', 'transactions', 'attachments', 'auditLogs'], (s) => {
+        s.advances.delete(a.id);
+        relTxs.forEach((tx) => s.transactions.delete(tx.id));
+        relAtts.forEach((at) => s.attachments.delete(at.id));
+        s.auditLogs.put({
+          id: uid('log'),
+          entityType: 'advance',
+          entityId: a.id,
+          action: 'delete',
+          details: `Suppression de l’avance ${a.reference} (0 dépense, non clôturée)`,
+          createdAt: t,
+          updatedAt: t
+        });
+      });
+      await loadState();
+      closeModal();
+      toast(`Avance ${a.reference} supprimée.`, 'ok');
+      navigate('advances');
+    };
+  });
+  bindClick('det-close', () => openClosureModal(advId));
+  bindClick('det-comp', () => openMovementModal(advId, 'complement'));
+  bindClick('det-reopen', () => {
+    showModal('Réouverture exceptionnelle', `
+      <div class="field"><label>Motif obligatoire *</label><input class="input" id="reopen-reason" placeholder="Motif de réouverture..." /></div>
+    `, `<button class="btn btn-secondary" style="flex:1" data-close-modal="1">Annuler</button><button class="btn btn-danger" style="flex:2" id="reopen-ok">Réouvrir</button>`);
+    document.getElementById('reopen-ok').onclick = async () => {
+      const r = document.getElementById('reopen-reason').value.trim();
+      if (!r) { toast('Motif obligatoire.', 'err'); return; }
+      const adv = state.advances.find((a) => a.id === advId);
+      const impact = FinanceEngine.analyzeReopenImpact(adv, state);
+      if (!impact.allowed) {
+        toast(impact.reason, 'err');
+        return;
+      }
+      const t = nowIso();
+      await WriteGuard.run(`reopen_${advId}`, () => BMDB.atomic(['advances', 'transactions', 'auditLogs'], (s) => {
+        impact.closureTxs.forEach((tx) => s.transactions.delete(tx.id));
+        s.advances.put({
+          ...adv,
+          status: 'a_regulariser',
+          closedPersonalAdvanceCents: 0,
+          closedSurplusAction: null,
+          closureExceptionReason: null,
+          lastClosureId: null,
+          closedAt: null,
+          updatedAt: t
+        });
+        s.auditLogs.put({ id: uid('log'), entityType: 'advance', entityId: advId, action: 'reouverture', details: `Réouverture : ${r}`, createdAt: t, updatedAt: t });
+      }));
+      await loadState(); closeModal(); toast('Avance réouverte.', 'ok'); render();
+    };
+  });
+  bindClick('det-pdf', () => {
+    const adv = state.advances.find((a) => a.id === advId);
+    const exps = state.expenses.filter((e) => e.advanceId === advId);
+    openPdfPreviewModal(buildOfficialExpensePdf(exps, `Relevé — ${adv.reference}`, adv), `Releve-${adv.reference}.pdf`, buildOfficialExpensePreviewHtml(exps, adv));
+  });
+  document.querySelectorAll('[data-det-tab]').forEach((b) => {
+    b.onclick = () => navigate('advance-detail', { advanceId: advId, tab: b.getAttribute('data-det-tab') });
+  });
+  document.querySelectorAll('[data-view-att]').forEach((el) => {
+    el.onclick = () => openAttachmentViewer(el.getAttribute('data-view-att'));
+  });
+
+  // Reports
+  bindClick('rep-open-advances', () => navigate('advances'));
+  bindClick('rep-advance-filter', () => {
+    const curId = state.routeParams.advanceId || '';
+    const sortedAdvs = [...state.advances].sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+    showModal('Choisir un numéro d’avance', `
+      <div style="display:flex;flex-direction:column;gap:8px;">
+        <button type="button" class="settings-row" data-pick-rep-adv="" style="${!curId ? 'border-color:var(--accent);background:var(--accent-soft);' : ''}">
+          <span class="settings-row-left" style="flex:1;min-width:0;">
+            ${icon('Layers', 18)}
+            <span style="font-weight:600;">Toutes les avances (selon période)</span>
+          </span>
+          ${!curId ? `<span style="color:var(--accent);">${icon('CircleCheck', 18)}</span>` : ''}
+        </button>
+        ${sortedAdvs.map((a) => {
+          const s = FinanceEngine.computeAdvanceSummary(a.id, state);
+          const active = curId === a.id;
+          const stLabel = ADVANCE_STATUS_LABELS[a.status] || a.status;
+          const badgeCls = a.status === 'regularisee' ? 'badge-success' : (a.status === 'a_regulariser' ? 'badge-warning' : 'badge-info');
+          return `
+            <button type="button" class="settings-row" data-pick-rep-adv="${esc(a.id)}" style="${active ? 'border-color:var(--accent);background:var(--accent-soft);' : ''}">
+              <span style="display:flex;flex-direction:column;align-items:flex-start;gap:2px;flex:1;min-width:0;text-align:left;">
+                <span style="font-weight:700;">Avance N° ${esc(a.reference)}</span>
+                <span class="small muted tabular">${formatMAD(s ? s.totalReceivedCents : 0)} • ${esc(a.mission || a.clientName || 'Mission')}</span>
+              </span>
+              <span style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
+                <span class="badge ${badgeCls}">${esc(stLabel)}</span>
+                ${active ? `<span style="color:var(--accent);">${icon('CircleCheck', 18)}</span>` : ''}
+              </span>
+            </button>
+          `;
+        }).join('')}
+      </div>
+    `, `<button type="button" class="btn btn-secondary" data-close-modal="1">Fermer</button>`);
+    document.querySelectorAll('[data-pick-rep-adv]').forEach((btn) => {
+      btn.onclick = () => {
+        state.routeParams.advanceId = btn.getAttribute('data-pick-rep-adv') || '';
+        closeModal();
+        render();
+      };
+    });
+  });
+  const repSheetBtn = document.getElementById('rep-period-sheet-btn');
+  if (repSheetBtn) {
+    repSheetBtn.onclick = () => openPeriodFilterSheet(state.routeParams.period || 'all', (p) => {
+      navigate('reports', { period: p, advanceId: state.routeParams.advanceId || '' });
+    });
+  }
+  document.querySelectorAll('[data-rep-period]').forEach((b) => {
+    b.onclick = () => navigate('reports', { period: b.getAttribute('data-rep-period'), advanceId: state.routeParams.advanceId || '' });
+  });
+  const getSelectedReportAdvance = () => {
+    const advId = (state.routeParams.advanceId || '').trim();
+    return advId ? (state.advances.find((a) => a.id === advId) || null) : null;
+  };
+  const getReportFilteredExpenses = () => {
+    const adv = getSelectedReportAdvance();
+    if (adv) return state.expenses.filter((e) => e.advanceId === adv.id);
+    const period = state.routeParams.period || 'all';
+    const now = new Date();
+    return state.expenses.filter((e) => {
+      if (period === 'today') return e.date === todayISO();
+      if (period === 'month') return (e.date || '').slice(0, 7) === todayISO().slice(0, 7);
+      if (period === 'year') return (e.date || '').slice(0, 4) === String(now.getFullYear());
+      return true;
+    });
+  };
+  bindClick('rep-pdf-official', () => {
+    const adv = getSelectedReportAdvance();
+    const list = getReportFilteredExpenses();
+    const title = adv ? `Relevé — ${adv.reference}` : 'RELEVE DE FRAIS';
+    const fname = adv ? `Releve-${adv.reference}.pdf` : `BM-SPEND-Releve-${todayISO()}.pdf`;
+    openPdfPreviewModal(buildOfficialExpensePdf(list, title, adv), fname, buildOfficialExpensePreviewHtml(list, adv));
+  });
+  bindClick('rep-pdf-receipts', () => {
+    const adv = getSelectedReportAdvance();
+    const list = getReportFilteredExpenses();
+    const fname = adv ? `Justificatifs-${adv.reference}.pdf` : `BM-SPEND-Justificatifs-${todayISO()}.pdf`;
+    openPdfPreviewModal(buildReceiptsDossierPdf(list), fname, buildReceiptsPreviewHtml(list));
+  });
+  bindClick('rep-xlsx', () => {
+    const adv = getSelectedReportAdvance();
+    const rows = [['Date', 'Avance', 'Catégorie', 'Client', 'Lieu', 'N° BT', 'Montant (MAD)', 'Justificatif', 'Statut Admin', 'Observations']];
+    getReportFilteredExpenses().forEach((e) => {
+      const a = state.advances.find((x) => x.id === e.advanceId);
+      rows.push([formatDateFR(e.date), a ? a.reference : '', getCategory(e.categoryId).name, e.clientName || '', e.location || '', e.btNumber || '', e.amountCents / 100, DOC_STATUS_LABELS[e.docStatus] || 'Enregistrée', ADMIN_STATUS_LABELS[e.adminStatus] || 'En attente', e.notes || '']);
+    });
+    const blob = SpreadsheetExporter.exportXlsx([{ name: 'Dépenses', rows }]);
+    deliverBlob(blob, adv ? `BM-SPEND-${adv.reference}.xlsx` : `BM-SPEND-Export-${todayISO()}.xlsx`);
+  });
+  bindClick('rep-csv', () => {
+    const adv = getSelectedReportAdvance();
+    const rows = [['Date', 'Avance', 'Catégorie', 'Client', 'Lieu', 'N° BT', 'Montant (MAD)', 'Justificatif', 'Observations']];
+    getReportFilteredExpenses().forEach((e) => {
+      const a = state.advances.find((x) => x.id === e.advanceId);
+      rows.push([formatDateFR(e.date), a ? a.reference : '', getCategory(e.categoryId).name, e.clientName || '', e.location || '', e.btNumber || '', (e.amountCents / 100).toFixed(2).replace('.', ','), DOC_STATUS_LABELS[e.docStatus] || 'Enregistrée', e.notes || '']);
+    });
+    deliverBlob(SpreadsheetExporter.exportCsv(rows), adv ? `BM-SPEND-${adv.reference}.csv` : `BM-SPEND-Export-${todayISO()}.csv`);
+  });
+
+  // Receipts center
+  document.querySelectorAll('[data-rec-filter]').forEach((b) => {
+    b.onclick = () => navigate('receipts', { filter: b.getAttribute('data-rec-filter') });
+  });
+
+  // Settings
+  bindClick('set-profile', () => {
+    const p = state.settings.profile;
+    let logoUrl = p.logoDataUrl || '';
+    let sigUrl = p.signatureDataUrl || '';
+    showModal('Profil du technicien', `
+      <div class="field"><label>Nom et prénom</label><input class="input" id="pr-name" value="${esc(p.fullName)}" /></div>
+      <div class="field"><label>Entreprise</label><input class="input" id="pr-comp" value="${esc(p.company)}" /></div>
+      <div class="field"><label>Fonction</label><input class="input" id="pr-role" value="${esc(p.role)}" /></div>
+      <div class="field">
+        <label>Logo de l’entreprise (PNG / JPG pour le relevé PDF)</label>
+        <div style="display:flex;gap:8px;align-items:center;">
+          <div class="btn btn-secondary btn-sm file-overlay-btn" style="flex:1;">
+            <input type="file" accept="image/png,image/jpeg,image/*" id="pr-logo" class="file-overlay-input" />
+            ${icon('Images', 16)} Choisir le logo PNG
+          </div>
+          <button type="button" class="btn btn-secondary btn-sm" id="pr-logo-del" style="color:var(--error);display:${logoUrl ? 'inline-flex' : 'none'};">${icon('Trash2', 15)}</button>
+        </div>
+        <div id="pr-logo-prev" style="margin-top:8px;display:${logoUrl ? 'flex' : 'none'};background:#fff;border-radius:10px;padding:8px;justify-content:center;">
+          <img id="pr-logo-img" src="${esc(logoUrl)}" alt="Logo" style="max-height:56px;max-width:100%;object-fit:contain;" />
+        </div>
+      </div>
+      <div class="field">
+        <label>Signature du technicien (PNG / JPG pour le relevé PDF)</label>
+        <div style="display:flex;gap:8px;align-items:center;">
+          <div class="btn btn-secondary btn-sm file-overlay-btn" style="flex:1;">
+            <input type="file" accept="image/png,image/jpeg,image/*" id="pr-sig" class="file-overlay-input" />
+            ${icon('Pencil', 16)} Choisir la signature PNG
+          </div>
+          <button type="button" class="btn btn-secondary btn-sm" id="pr-sig-del" style="color:var(--error);display:${sigUrl ? 'inline-flex' : 'none'};">${icon('Trash2', 15)}</button>
+        </div>
+        <div id="pr-sig-prev" style="margin-top:8px;display:${sigUrl ? 'flex' : 'none'};background:#fff;border-radius:10px;padding:8px;justify-content:center;">
+          <img id="pr-sig-img" src="${esc(sigUrl)}" alt="Signature" style="max-height:56px;max-width:100%;object-fit:contain;" />
+        </div>
+      </div>
+    `, `<button class="btn btn-secondary" style="flex:1" data-close-modal="1">Fermer</button><button class="btn btn-primary" style="flex:2" id="pr-save">Enregistrer</button>`);
+
+    const refreshPrev = (type, url) => {
+      const prev = document.getElementById(`pr-${type}-prev`);
+      const img = document.getElementById(`pr-${type}-img`);
+      const del = document.getElementById(`pr-${type}-del`);
+      if (url) { img.src = url; prev.style.display = 'flex'; del.style.display = 'inline-flex'; }
+      else { img.src = ''; prev.style.display = 'none'; del.style.display = 'none'; }
+    };
+    document.getElementById('pr-logo').onchange = async (e) => {
+      if (e.target.files[0]) { logoUrl = (await compressImageFile(e.target.files[0], 0.92)).dataUrl; refreshPrev('logo', logoUrl); }
+    };
+    document.getElementById('pr-logo-del').onclick = () => { logoUrl = ''; refreshPrev('logo', ''); };
+    document.getElementById('pr-sig').onchange = async (e) => {
+      if (e.target.files[0]) { sigUrl = (await compressImageFile(e.target.files[0], 0.92)).dataUrl; refreshPrev('sig', sigUrl); }
+    };
+    document.getElementById('pr-sig-del').onclick = () => { sigUrl = ''; refreshPrev('sig', ''); };
+
+    document.getElementById('pr-save').onclick = async () => {
+      state.settings.profile = {
+        fullName: document.getElementById('pr-name').value.trim(),
+        company: document.getElementById('pr-comp').value.trim(),
+        role: document.getElementById('pr-role').value.trim(),
+        logoDataUrl: logoUrl,
+        signatureDataUrl: sigUrl
+      };
+      await BMDB.put('settings', state.settings);
+      closeModal(); toast('Profil enregistré.', 'ok'); render();
+    };
+  });
+
+  bindClick('set-theme', async () => {
+    const order = ['dark', 'light', 'auto'];
+    const next = order[(order.indexOf(state.settings.preferences.theme || 'dark') + 1) % order.length];
+    state.settings.preferences.theme = next;
+    await BMDB.put('settings', state.settings);
+    applyTheme();
+    render();
+  });
+
+  function openClientFormModal(editClient = null) {
+    showModal(editClient ? 'Modifier le client' : 'Ajouter un client', `
+      <div class="field">
+        <label>Nom du client *</label>
+        <input class="input" id="cli-name" placeholder="Ex : OCP Safi" value="${esc(editClient ? editClient.name : '')}" autofocus />
+      </div>
+      <div class="field">
+        <label>Ville / Site</label>
+        <input class="input" id="cli-city" placeholder="Ex : Safi" value="${esc(editClient ? (editClient.city || '') : '')}" />
+      </div>
+    `, `
+      <button type="button" class="btn btn-secondary" style="flex:1;" id="cli-modal-cancel">Annuler</button>
+      <button type="button" class="btn btn-primary" style="flex:2;" id="cli-save-btn">${icon(editClient ? 'CircleCheck' : 'Plus', 18)} ${editClient ? 'Enregistrer' : 'Ajouter à la liste'}</button>
+    `);
+    document.getElementById('cli-modal-cancel').onclick = closeModal;
+    document.getElementById('cli-save-btn').onclick = async () => {
+      const name = document.getElementById('cli-name').value.trim();
+      const city = document.getElementById('cli-city').value.trim();
+      if (!name) { toast('Veuillez saisir le nom du client.', 'err'); return; }
+      const dup = state.clients.find((c) => c.name.toLowerCase() === name.toLowerCase() && (!editClient || c.id !== editClient.id));
+      if (dup) { toast('Ce client existe déjà.', 'err'); return; }
+      const t = nowIso();
+      const cliObj = editClient
+        ? { ...editClient, name, city, locations: city ? [city] : [], updatedAt: t }
+        : { id: uid('cli'), name, city, locations: city ? [city] : [], notes: '', status: 'actif', createdAt: t, updatedAt: t };
+      await BMDB.put('clients', cliObj);
+      await loadState();
+      closeModal();
+      toast(editClient ? 'Client modifié.' : 'Client ajouté à la liste.', 'ok');
+      render();
+    };
+  }
+
+  bindClick('set-clients', () => openClientsModal());
+  bindClick('cli-back-btn', () => navigate('settings'));
+  bindClick('cli-new-btn', () => openClientFormModal(null));
+  const cliSearch = document.getElementById('cli-search');
+  if (cliSearch) cliSearch.oninput = (e) => {
+    state.routeParams.q = e.target.value;
+    render();
+    const inp = document.getElementById('cli-search');
+    if (inp) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
+  };
+  document.querySelectorAll('[data-edit-cli]').forEach((b) => {
+    b.onclick = () => {
+      const c = state.clients.find((x) => x.id === b.getAttribute('data-edit-cli'));
+      if (c) openClientFormModal(c);
+    };
+  });
+  document.querySelectorAll('[data-del-cli]').forEach((b) => {
+    b.onclick = () => {
+      const c = state.clients.find((x) => x.id === b.getAttribute('data-del-cli'));
+      if (!c) return;
+      confirmAction('Supprimer le client', `Supprimer « ${c.name} » de la liste des clients ?`, async () => {
+        await BMDB.atomic(['clients'], (s) => s.clients.delete(c.id));
+        await loadState();
+        toast('Client supprimé.', 'ok');
+        render();
+      });
+    };
+  });
+
+  function openCategoriesModal() {
+    showModal('Catégories de dépenses', `
+      ${state.categories.map((c) => `
+        <div class="list-row">
+          <div style="display:flex;align-items:center;gap:10px;min-width:0;">
+            <span style="color:var(--accent);">${icon(c.icon || 'Ellipsis', 18)}</span>
+            <div>
+              <div style="font-weight:600;">${esc(c.name)}</div>
+              <div class="small muted">Colonne PDF : ${esc(c.pdfColumn)}</div>
+            </div>
+          </div>
+          <button type="button" class="btn btn-danger btn-sm" data-del-cat="${esc(c.id)}" aria-label="Supprimer ${esc(c.name)}" ${state.categories.length <= 1 ? 'disabled' : ''}>
+            ${icon('Trash2', 15)}
+          </button>
+        </div>
+      `).join('')}
+      <hr style="border:none;border-top:1px solid var(--border);margin:12px 0;" />
+      <div class="field"><label>Nouvelle catégorie</label><input class="input" id="nc-name" placeholder="Ex : Outillage" /></div>
+      <div class="field"><label>Colonne du relevé officiel</label>
+        ${renderCustomSelect('nc-col', [{ value: 'autres', label: 'Autres' }, { value: 'carburant', label: 'Carburant' }, { value: 'hotel', label: 'Hôtel' }, { value: 'repas', label: 'Repas' }, { value: 'peage_parking', label: 'Péage / Parking' }], 'autres')}
+      </div>
+      <button class="btn btn-primary btn-block" id="nc-add">Ajouter la catégorie</button>
+    `, `<button type="button" class="btn btn-secondary btn-block" data-close-modal="1">Fermer</button>`);
+    document.getElementById('nc-add').onclick = async () => {
+      const name = document.getElementById('nc-name').value.trim();
+      const pdfColumn = document.getElementById('nc-col').value;
+      if (!name) { toast('Veuillez saisir un nom de catégorie.', 'err'); return; }
+      const t = nowIso();
+      await BMDB.put('categories', { id: uid('cat'), name, icon: 'Ellipsis', pdfColumn, builtin: false, order: state.categories.length + 1, createdAt: t, updatedAt: t });
+      await loadState(); toast('Catégorie ajoutée.', 'ok'); render(); openCategoriesModal();
+    };
+    document.querySelectorAll('[data-del-cat]').forEach((b) => {
+      b.onclick = () => {
+        if (state.categories.length <= 1) { toast('Au moins une catégorie doit être conservée.', 'warn'); return; }
+        const catId = b.getAttribute('data-del-cat');
+        const cat = state.categories.find((x) => x.id === catId);
+        const usedExps = state.expenses.filter((e) => e.categoryId === catId);
+        const fallback = state.categories.find((x) => x.id === 'cat_autres' && x.id !== catId) || state.categories.find((x) => x.id !== catId);
+        const msg = usedExps.length > 0
+          ? `Supprimer « ${cat.name} » ? Les ${usedExps.length} dépense(s) associée(s) seront transférées vers « ${fallback.name} ».`
+          : `Supprimer définitivement la catégorie « ${cat.name} » ?`;
+        confirmAction('Supprimer la catégorie', msg, async () => {
+          const t = nowIso();
+          await BMDB.atomic(['categories', 'expenses', 'auditLogs'], (s) => {
+            s.categories.delete(catId);
+            usedExps.forEach((e) => s.expenses.put({ ...e, categoryId: fallback.id, updatedAt: t }));
+            if (state.settings.preferences.favoriteCategoryId === catId) {
+              state.settings.preferences.favoriteCategoryId = fallback.id;
+            }
+            s.auditLogs.put({ id: uid('log'), entityType: 'category', entityId: catId, action: 'suppression', details: `Suppression catégorie ${cat.name}`, createdAt: t, updatedAt: t });
+          });
+          await BMDB.put('settings', state.settings);
+          await loadState(); toast('Catégorie supprimée.', 'ok'); render(); openCategoriesModal();
+        });
+      };
+    });
+  }
+  bindClick('set-cats', openCategoriesModal);
+
+  bindClick('set-security', () => {
+    const sec = state.settings.security || {};
+    const hasRec = !!(sec.recoveryHash && sec.recoveryQuestion);
+    const curLockMin = sec.autoLockMinutes || 5;
+    showModal('Sécurité & Code PIN', `
+      <div class="card card-compact" style="margin-bottom:12px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+          <span style="font-weight:700;font-size:13.5px;">Verrouillage de l’application</span>
+          <span class="set-badge ${sec.pinEnabled ? 'set-b-ok' : 'set-b-muted'}">${sec.pinEnabled ? 'Actif' : 'Désactivé'}</span>
+        </div>
+        <div class="small muted" style="margin-top:4px;line-height:1.35;">${sec.pinEnabled ? `Code à ${sec.pinLength || 4} chiffres • Délai : ${curLockMin} min • Récupération : ${hasRec ? 'configurée' : 'non définie'}.` : 'Protégez l’ouverture de BM-SPEND avec un code PIN et une question de récupération.'}</div>
+      </div>
+
+      ${sec.pinEnabled ? `
+        <div class="field"><label>Code PIN actuel *</label>
+          <input class="input" type="password" inputmode="numeric" id="sec-old-pin" maxlength="8" placeholder="••••" />
+        </div>
+      ` : ''}
+
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+        <div class="field"><label>${sec.pinEnabled ? 'Nouveau PIN' : 'Code PIN (4–8)'}</label>
+          <input class="input" type="password" inputmode="numeric" id="sec-pin" maxlength="8" placeholder="••••" />
+        </div>
+        <div class="field"><label>Confirmer</label>
+          <input class="input" type="password" inputmode="numeric" id="sec-pin-confirm" maxlength="8" placeholder="••••" />
+        </div>
+      </div>
+
+      <div class="field">
+        <label>Verrouillage automatique après</label>
+        <select class="input" id="sec-lock-delay">
+          ${[1, 5, 15, 30].map((m) => `<option value="${m}" ${curLockMin === m ? 'selected' : ''}>${m} minute${m > 1 ? 's' : ''}</option>`).join('')}
+        </select>
+      </div>
+
+      <details ${!hasRec ? 'open' : ''} class="card card-compact" style="margin-bottom:12px;">
+        <summary style="cursor:pointer;font-weight:600;font-size:13px;list-style:none;display:flex;align-items:center;justify-content:space-between;">
+          <span>Question de récupération (PIN oublié)</span>
+          <span class="small" style="color:var(--accent);">${hasRec ? 'Modifier' : 'Ajouter'}</span>
+        </summary>
+        <div style="margin-top:10px;">
+          <div class="field" style="margin-bottom:8px;">
+            <label>Question secrète</label>
+            <input class="input" id="sec-rec-q" value="${esc(sec.recoveryQuestion || '')}" placeholder="Ex : Ville de naissance ?" />
+          </div>
+          <div class="field" style="margin-bottom:0;">
+            <label>Réponse secrète (non sensible à la casse)</label>
+            <input class="input" type="password" id="sec-rec-a" placeholder="${hasRec ? 'Laisser vide pour conserver l’actuelle' : 'Votre réponse secrète'}" />
+          </div>
+        </div>
+      </details>
+
+      <div class="set-group" style="margin-bottom:12px;">
+        ${sec.pinEnabled ? `
+          <label class="set-row" style="cursor:pointer;">
+            <span class="set-ico set-ico-em">${icon('Fingerprint', 18)}</span>
+            <span class="set-row-text">
+              <span class="set-row-title" style="display:block;">Empreinte / visage</span>
+              <span class="set-row-sub" style="display:block;">Repli automatique sur le Code PIN</span>
+            </span>
+            <input type="checkbox" id="sec-bio-toggle" ${sec.biometricEnabled ? 'checked' : ''} style="width:18px;height:18px;accent-color:var(--btn-primary);" />
+          </label>
+        ` : ''}
+        <label class="set-row" style="cursor:pointer;">
+          <span class="set-ico set-ico-am">${icon('ShieldCheck', 18)}</span>
+          <span class="set-row-text">
+            <span class="set-row-title" style="display:block;">Masquer l’écran (FLAG_SECURE)</span>
+            <span class="set-row-sub" style="display:block;">Bloque les captures et l’aperçu multitâche</span>
+          </span>
+          <input type="checkbox" id="sec-flag-toggle" ${sec.flagSecure ? 'checked' : ''} style="width:18px;height:18px;accent-color:var(--btn-primary);" />
+        </label>
+        <label class="set-row" style="cursor:pointer;">
+          <span class="set-ico set-ico-bl">${icon('Sparkles', 18)}</span>
+          <span class="set-row-text">
+            <span class="set-row-title" style="display:block;">Retours haptiques</span>
+            <span class="set-row-sub" style="display:block;">Micro-vibrations discrètes</span>
+          </span>
+          <input type="checkbox" id="sec-haptics-toggle" ${sec.hapticsEnabled !== false ? 'checked' : ''} style="width:18px;height:18px;accent-color:var(--btn-primary);" />
+        </label>
+        <label class="set-row" style="cursor:pointer;">
+          <span class="set-ico set-ico-em">${icon('Bell', 18)}</span>
+          <span class="set-row-text">
+            <span class="set-row-title" style="display:block;">Rappels locaux</span>
+            <span class="set-row-sub" style="display:block;">Sauvegarde en attente &amp; Corbeille J-2</span>
+          </span>
+          <input type="checkbox" id="sec-notif-toggle" ${state.settings.preferences?.localNotifications !== false ? 'checked' : ''} style="width:18px;height:18px;accent-color:var(--btn-primary);" />
+        </label>
+      </div>
+
+      <button class="btn btn-primary btn-block" id="sec-save-pin" style="margin-bottom:8px;">${sec.pinEnabled ? 'Enregistrer les modifications' : 'Activer le code PIN'}</button>
+      ${sec.pinEnabled ? `
+        <div style="display:flex;gap:8px;">
+          <button class="btn btn-secondary" id="sec-lock-now" style="flex:1;">Verrouiller</button>
+          <button class="btn btn-danger" id="sec-disable-pin" style="flex:1;">Désactiver</button>
+        </div>
+      ` : ''}
+    `, `<button type="button" class="btn btn-secondary btn-block" data-close-modal="1">Fermer</button>`);
+
+    const notifTog = document.getElementById('sec-notif-toggle');
+    if (notifTog) notifTog.onchange = async (e) => {
+      const wantOn = !!e.target.checked;
+      if (wantOn) await requestLocalNotificationsPermission();
+      state.settings.preferences = { ...(state.settings.preferences || {}), localNotifications: wantOn };
+      await BMDB.put('settings', state.settings);
+      await syncLocalNotifications();
+      triggerHaptic('light');
+      toast(wantOn ? 'Rappels locaux activés.' : 'Rappels locaux désactivés.', 'ok');
+    };
+    const bioTog = document.getElementById('sec-bio-toggle');
+    if (bioTog) bioTog.onchange = async (e) => {
+      state.settings.security = { ...sec, biometricEnabled: !!e.target.checked };
+      await BMDB.put('settings', state.settings);
+      triggerHaptic('light');
+      toast(e.target.checked ? 'Biométrie activée (repli PIN conservé).' : 'Biométrie désactivée.', 'ok');
+    };
+    const flagTog = document.getElementById('sec-flag-toggle');
+    if (flagTog) flagTog.onchange = async (e) => {
+      state.settings.security = { ...sec, flagSecure: !!e.target.checked };
+      await BMDB.put('settings', state.settings);
+      applySecureScreenFlag(!!e.target.checked);
+      toast(e.target.checked ? 'Écran masqué dans le multitâche (captures bloquées).' : 'Captures d’écran autorisées.', 'ok');
+    };
+    const hapTog = document.getElementById('sec-haptics-toggle');
+    if (hapTog) hapTog.onchange = async (e) => {
+      state.settings.security = { ...sec, hapticsEnabled: !!e.target.checked };
+      await BMDB.put('settings', state.settings);
+      if (e.target.checked) triggerHaptic('light');
+      toast(e.target.checked ? 'Retours haptiques activés.' : 'Retours haptiques désactivés.', 'ok');
+    };
+    const verifyCurrentPin = async () => {
+      if (!sec.pinEnabled) return true;
+      const oldPin = (document.getElementById('sec-old-pin')?.value || '').trim();
+      if (!oldPin) { toast('Saisissez votre code PIN actuel.', 'err'); return false; }
+      const { hash } = await SecurityEngine.hashPin(oldPin, sec.pinSalt);
+      if (hash !== sec.pinHash) { toast('Code PIN actuel incorrect.', 'err'); return false; }
+      return true;
+    };
+
+    document.getElementById('sec-save-pin').onclick = async () => {
+      if (!(await verifyCurrentPin())) return;
+      const pin = document.getElementById('sec-pin').value.trim();
+      const pinC = document.getElementById('sec-pin-confirm').value.trim();
+      const autoLockMinutes = parseInt(document.getElementById('sec-lock-delay').value, 10) || 5;
+      const recQ = (document.getElementById('sec-rec-q')?.value || '').trim();
+      const recA = (document.getElementById('sec-rec-a')?.value || '').trim().toLowerCase();
+
+      const nextSec = { ...sec, autoLockMinutes };
+      if (!sec.pinEnabled || pin) {
+        if (!/^\d{4,8}$/.test(pin)) { toast('Le PIN doit contenir 4 à 8 chiffres.', 'err'); return; }
+        if (pin !== pinC) { toast('Les deux codes PIN ne correspondent pas.', 'err'); return; }
+        const { hash, salt } = await SecurityEngine.hashPin(pin);
+        nextSec.pinEnabled = true;
+        nextSec.pinHash = hash;
+        nextSec.pinSalt = salt;
+        nextSec.pinLength = pin.length;
+        nextSec.failedAttempts = 0;
+        nextSec.lockUntil = 0;
+      }
+      if (recQ && recA) {
+        const rh = await SecurityEngine.hashPin(recA);
+        nextSec.recoveryQuestion = recQ;
+        nextSec.recoveryHash = rh.hash;
+        nextSec.recoverySalt = rh.salt;
+      } else if (recQ && !sec.recoveryHash) {
+        toast('Veuillez saisir aussi la réponse secrète.', 'warn');
+        return;
+      }
+      state.settings.security = nextSec;
+      await BMDB.put('settings', state.settings);
+      closeModal(); toast('Paramètres de sécurité enregistrés.', 'ok'); render();
+    };
+
+    if (sec.pinEnabled) {
+      document.getElementById('sec-lock-now').onclick = () => lockApp();
+      document.getElementById('sec-disable-pin').onclick = async () => {
+        if (!(await verifyCurrentPin())) return;
+        state.settings.security = { ...sec, pinEnabled: false, pinHash: '', pinSalt: '', pinLength: null, failedAttempts: 0, lockUntil: 0 };
+        await BMDB.put('settings', state.settings);
+        closeModal(); toast('Code PIN désactivé.', 'ok'); render();
+      };
+    }
+  });
+
+  bindClick('set-backup', openBackupModal);
+
+  bindClick('set-trash', () => {
+    const tDays = state.settings.preferences?.trashRetentionDays || 15;
+    showModal(`Corbeille (${state.trash.length})`, `
+      <div class="small muted" style="margin-bottom:10px;">Vidage automatique après <strong>${tDays} jours</strong>.</div>
+      ${state.trash.length === 0
+        ? '<div class="card card-compact" style="text-align:center;"><span class="small muted">La corbeille est vide.</span></div>'
+        : `<div class="set-group">${state.trash.map((tr) => `
+          <div class="set-row" style="cursor:default;">
+            <span class="set-row-text">
+              <span class="set-row-title" style="display:block;">${esc(tr.label)}</span>
+              <span class="set-row-sub" style="display:block;">Supprimé le ${formatDateFR(tr.deletedAt)}</span>
+            </span>
+            <span style="display:flex;gap:6px;flex-shrink:0;">
+              <button class="btn btn-secondary btn-sm" data-restore-tr="${esc(tr.id)}">Restaurer</button>
+              <button class="btn btn-danger btn-sm" data-purge-tr="${esc(tr.id)}">${icon('Trash2', 14)}</button>
+            </span>
+          </div>
+        `).join('')}</div>`}
+    `, state.trash.length === 0
+      ? `<button type="button" class="btn btn-secondary btn-block" data-close-modal="1">Fermer</button>`
+      : `<button type="button" class="btn btn-secondary" style="flex:1;" data-close-modal="1">Fermer</button><button type="button" class="btn btn-danger" style="flex:1;" id="tr-empty-all">Vider</button>`);
+    const emptyBtn = document.getElementById('tr-empty-all');
+    if (emptyBtn) emptyBtn.onclick = () => confirmAction('Vider la corbeille', 'Supprimer définitivement tous les éléments de la corbeille ?', async () => {
+      await BMDB.atomic(['trash'], (s) => state.trash.forEach((x) => s.trash.delete(x.id)));
+      await loadState(); closeModal(); toast('Corbeille vidée.', 'ok'); render();
+    });
+    document.querySelectorAll('[data-restore-tr]').forEach((b) => {
+      b.onclick = async () => {
+        const tr = state.trash.find((x) => x.id === b.getAttribute('data-restore-tr'));
+        if (!tr) return;
+        if (tr.expense) {
+          const parentAdv = state.advances.find((a) => a.id === tr.expense.advanceId);
+          if (!parentAdv) {
+            toast('Impossible de restaurer : l’avance d’origine n’existe plus.', 'err');
+            return;
+          }
+          if (parentAdv.status === 'regularisee' || parentAdv.status === 'archivee') {
+            toast(`Impossible de restaurer : l’avance ${parentAdv.reference} est clôturée.`, 'err');
+            return;
+          }
+        }
+        await BMDB.atomic(['expenses', 'transactions', 'attachments', 'trash'], (s) => {
+          if (tr.expense) s.expenses.put(tr.expense);
+          if (tr.transaction) s.transactions.put(tr.transaction);
+          (tr.attachments || []).forEach((a) => s.attachments.put(a));
+          s.trash.delete(tr.id);
+        });
+        await loadState(); closeModal(); toast('Élément restauré.', 'ok'); render();
+      };
+    });
+    document.querySelectorAll('[data-purge-tr]').forEach((b) => {
+      b.onclick = () => confirmAction('Suppression définitive', 'Supprimer définitivement cet élément ?', async () => {
+        await BMDB.atomic(['trash'], (s) => s.trash.delete(b.getAttribute('data-purge-tr')));
+        await loadState(); toast('Supprimé définitivement.', 'ok'); render();
+      });
+    });
+  });
+
+  bindClick('set-about', async () => {
+    let est = 'Indisponible';
+    let persisted = false;
+    if (navigator.storage && navigator.storage.estimate) {
+      const q = await navigator.storage.estimate();
+      est = `${((q.usage || 0) / 1048576).toFixed(2)} Mo / ${((q.quota || 0) / 1048576).toFixed(0)} Mo`;
+    }
+    if (navigator.storage && navigator.storage.persisted) {
+      persisted = await navigator.storage.persisted();
+    }
+    const attBytes = state.attachments.reduce((s, a) => s + (a.size || (a.dataUrl ? Math.round(a.dataUrl.length * 0.75) : 0)), 0);
+    const lastBk = state.backupHistory[0];
+    const driveCfgAbout = getDriveConfig();
+    showModal('À propos de BM-SPEND', `
+      <p class="small muted" style="margin-top:0;"><strong>BM-SPEND v${APP_VERSION}</strong> — Gestion personnelle des avances et dépenses professionnelles (Android native).</p>
+      <div class="card card-compact" style="margin-bottom:12px;">
+        <div class="list-row"><span class="muted">Développeur</span><strong>BOUCHICHI Mohamed</strong></div>
+        <div class="list-row"><span class="muted">Version</span><strong>${APP_VERSION}</strong></div>
+        <div class="list-row"><span class="muted">Stockage local</span><strong>${persisted ? 'Persistant' : 'Standard'}</strong></div>
+        <div class="list-row"><span class="muted">Justificatifs</span><strong class="tabular">${(attBytes / 1048576).toFixed(2)} Mo</strong></div>
+        <div class="list-row" style="border-bottom:none;"><span class="muted">Dernière synchro Drive</span><strong>${driveCfgAbout.lastSyncAt ? formatDateFR(driveCfgAbout.lastSyncAt) : 'Aucune'}</strong></div>
+      </div>
+    `, `<button type="button" class="btn btn-secondary btn-block" data-close-modal="1">Fermer</button>`);
+  });
+}
+
+function openExpenseActionSheet(exp) {
+  const cat = getCategory(exp.categoryId);
+  const adv = state.advances.find((a) => a.id === exp.advanceId);
+  const isLocked = adv && (adv.status === 'regularisee' || adv.status === 'archivee');
+  const atts = state.attachments.filter((a) => a.expenseId === exp.id);
+
+  showModal(`${cat.name} — ${formatMAD(exp.amountCents)}`, `
+    <div class="card card-compact">
+      <div class="small muted">Avance : <strong>${adv ? esc(adv.reference) : '—'}</strong> • Date : ${formatDateFR(exp.date)}</div>
+      <div class="small muted">Client : ${esc(exp.clientName || '—')} • Lieu : ${esc(exp.location || '—')} • BT : ${esc(exp.btNumber || '—')}</div>
+      <div class="small muted">Paiement : ${esc(exp.paymentMode || '—')} • Justificatif : ${DOC_STATUS_LABELS[exp.docStatus] || 'Enregistrée'}</div>
+      ${exp.notes ? `<div style="margin-top:6px;">${esc(exp.notes)}</div>` : ''}
+      ${atts.length > 0 ? `<div class="thumb-grid">${atts.map((a) => `<div class="thumb-item" data-open-att="${esc(a.id)}">${a.mimeType === 'application/pdf' ? 'PDF' : `<img src="${esc(safeMediaSrc(a.dataUrl))}" />`}</div>`).join('')}</div>` : ''}
+    </div>
+    ${!isLocked ? `
+      <div class="grid-2">
+        <button class="btn btn-secondary btn-sm" id="exp-act-edit">${icon('Pencil', 16)} Modifier</button>
+        <button class="btn btn-secondary btn-sm" id="exp-act-dup">${icon('Copy', 16)} Dupliquer</button>
+        <button class="btn btn-danger btn-sm" id="exp-act-del" style="grid-column:span 2;">${icon('Trash2', 16)} Mettre à la corbeille</button>
+      </div>
+    ` : `<div class="badge badge-muted">Avance régularisée : lecture seule</div>`}
+  `);
+
+  if (!isLocked) {
+    document.getElementById('exp-act-edit').onclick = () => { closeModal(); openExpenseModal({ expense: exp }); };
+    document.getElementById('exp-act-dup').onclick = () => {
+      closeModal();
+      openExpenseModal({ expense: null, advanceId: exp.advanceId, duplicateFrom: exp });
+    };
+    document.getElementById('exp-act-del').onclick = () => confirmAction('Supprimer la dépense', 'La dépense sera déplacée vers la corbeille pendant 30 jours.', async () => {
+      const tx = state.transactions.find((t) => t.expenseId === exp.id);
+      const t = nowIso();
+      await BMDB.atomic(['expenses', 'transactions', 'attachments', 'trash', 'auditLogs'], (s) => {
+        s.expenses.delete(exp.id);
+        if (tx) s.transactions.delete(tx.id);
+        atts.forEach((a) => s.attachments.delete(a.id));
+        s.trash.put({ id: uid('tr'), label: `${cat.name} (${formatMAD(exp.amountCents)})`, expense: exp, transaction: tx, attachments: atts, deletedAt: t });
+        s.auditLogs.put({ id: uid('log'), entityType: 'expense', entityId: exp.id, action: 'suppression', details: `Mise à la corbeille : ${cat.name} ${formatMAD(exp.amountCents)}`, createdAt: t, updatedAt: t });
+      });
+      await loadState();
+      toast('Dépense déplacée dans la corbeille.', 'ok');
+      render();
+    });
+  }
+}
+
+/* =========================================================================
+   18. PWA SERVICE WORKER & INIT
+   ========================================================================= */
+if (navigator.storage && navigator.storage.persist) {
+  navigator.storage.persist().catch(() => {});
+}
+if (WriteGuard.channel) {
+  WriteGuard.channel.onmessage = async (ev) => {
+    if (ev.data && ev.data.type === 'data_changed') {
+      await loadState();
+      render();
+    }
+  };
+}
+window.addEventListener('storage', async (ev) => {
+  if (ev.key === 'bm_frais_sync_ts') {
+    await loadState();
+    render();
+  }
+});
+let hiddenAt = 0;
+document.addEventListener('visibilitychange', () => {
+  const sec = state.settings?.security;
+  if (!sec || !sec.pinEnabled) return;
+  if (document.hidden) {
+    hiddenAt = Date.now();
+  } else if (hiddenAt && (Date.now() - hiddenAt) >= ((sec.autoLockMinutes || 5) * 60000)) {
+    lockApp();
+  }
+});
+
+// Auto-lock inactivity monitor
+['click', 'keydown', 'touchstart'].forEach((ev) => {
+  window.addEventListener(ev, () => { state.lastActivity = Date.now(); }, { passive: true });
+});
+setInterval(() => {
+  const sec = state.settings.security;
+  if (sec && sec.pinEnabled && !state.locked) {
+    const mins = sec.autoLockMinutes || 5;
+    if (Date.now() - state.lastActivity > mins * 60000) {
+      state.locked = true;
+      render();
+    }
+  }
+}, 15000);
+
+
+// Initialisation native Android (barre de statut #101214 + bouton Retour matériel)
+(function initNativeAndroid() {
+  const cap = (typeof window !== 'undefined' && window.Capacitor) ? window.Capacitor : null;
+  if (!cap || !cap.isNativePlatform || !cap.isNativePlatform()) return;
+  try {
+    if (cap.Plugins && cap.Plugins.StatusBar) {
+      cap.Plugins.StatusBar.setBackgroundColor({ color: '#000000' }).catch(() => {});
+      cap.Plugins.StatusBar.setStyle({ style: 'DARK' }).catch(() => {});
+    }
+  } catch (_) {}
+  try {
+    if (cap.Plugins && cap.Plugins.App && cap.Plugins.App.addListener) {
+      let lastBackPress = 0;
+      cap.Plugins.App.addListener('backButton', () => {
+        const modalRoot = document.getElementById('modal-root');
+        if (modalRoot && modalRoot.children.length > 0) {
+          closeModal();
+          return;
+        }
+        if (state.route && state.route !== 'home') {
+          navigate(state.route === 'advance-detail' ? 'advances' : 'home', {}, 'prev');
+          return;
+        }
+        const now = Date.now();
+        if (now - lastBackPress < 1800) {
+          cap.Plugins.App.exitApp();
+        } else {
+          lastBackPress = now;
+          toast('Appuyez encore une fois sur Retour pour quitter.', 'info');
+        }
+      });
+    }
+  } catch (_) {}
+})();
+
+const __splashSafetyTimer = setTimeout(() => {
+  if (isNativeCap() && window.Capacitor.Plugins && window.Capacitor.Plugins.SplashScreen) {
+    window.Capacitor.Plugins.SplashScreen.hide().catch(() => {});
+  }
+}, 2500);
+if (typeof document !== 'undefined') {
+  document.addEventListener('focusin', (e) => {
+    const t = e.target;
+    if (!t || !['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName)) return;
+    if (t.closest('.modal-sheet')) {
+      setTimeout(() => { try { t.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (_) {} }, 260);
+    }
+  });
+}
+loadState().then(() => {
+  applySecureScreenFlag(!!state.settings.security?.flagSecure);
+  syncLocalNotifications();
+  if (state.settings.security.pinEnabled) state.locked = true;
+  render();
+  clearTimeout(__splashSafetyTimer);
+  if (isNativeCap() && window.Capacitor.Plugins && window.Capacitor.Plugins.SplashScreen) {
+    window.Capacitor.Plugins.SplashScreen.hide().catch(() => {});
+  }
+  if (state.locked && state.settings.security?.biometricEnabled) {
+    setTimeout(() => tryBiometricUnlock(), 250);
+  }
+}).catch((err) => {
+  document.getElementById('app').innerHTML = `<div class="app-shell"><div class="card"><h2>Erreur de base de données</h2><p>${esc(err.message)}</p></div></div>`;
+});
