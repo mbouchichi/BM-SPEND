@@ -1,4 +1,4 @@
-/* BM-SPEND v5.0 — Module: drive.js (Opérations sur avances, rapports PDF & Google Drive OAuth natif) */
+/* BM-SPEND v5.1 — Module: drive.js (Opérations sur avances, rapports PDF & Google Drive OAuth natif) */
 /* =========================================================================
    12. FINANCIAL OPERATIONS ON AN ADVANCE (Section 11)
    ========================================================================= */
@@ -1045,7 +1045,16 @@ async function ensureDriveAccessToken({ interactive = false } = {}) {
       return token;
     }
   } catch (err) {
-    if (interactive) toast('Connexion Google annulée ou refusée.', 'warn');
+    if (interactive) {
+      const msg = String(err?.message || err?.error || err?.code || '').trim();
+      if (/10\b|DEVELOPER_ERROR/i.test(msg)) {
+        toast('Erreur Google (10) : vérifiez le SHA-1 de bm-spend-release.jks et le serverClientId Web.', 'err', 5500);
+      } else if (/12500|SIGN_IN_FAILED/i.test(msg)) {
+        toast('Erreur Google (12500) : ajoutez votre Gmail dans "Utilisateurs tests" (Google Cloud).', 'err', 5500);
+      } else {
+        toast(msg ? `Connexion Google refusée : ${msg}` : 'Connexion Google annulée ou refusée.', 'warn', 4500);
+      }
+    }
   }
   return null;
 }
@@ -1332,36 +1341,91 @@ async function downloadDriveAttachments(lightList, token, onProgress = null) {
   return downloaded;
 }
 
+function openLocalBackupModal() {
+  const approxBytes = state.attachments.reduce((acc, a) => acc + (a && a.dataUrl ? Math.round(a.dataUrl.length * 0.75) : (a?.size || 0)), 0);
+  const mbStr = (approxBytes / 1048576).toFixed(1);
+  showModal('Sauvegarde locale', `
+    <div class="card card-compact" style="margin-bottom:14px;">
+      <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:10px;">
+        <div style="background:var(--bg-input);border:1px solid var(--border);border-radius:10px;padding:7px 8px;text-align:center;">
+          <div style="font-weight:750;font-size:14px;">${state.advances.length}</div>
+          <div class="small muted" style="font-size:11px;">Avances</div>
+        </div>
+        <div style="background:var(--bg-input);border:1px solid var(--border);border-radius:10px;padding:7px 8px;text-align:center;">
+          <div style="font-weight:750;font-size:14px;">${state.expenses.length}</div>
+          <div class="small muted" style="font-size:11px;">Dépenses</div>
+        </div>
+        <div style="background:var(--bg-input);border:1px solid var(--border);border-radius:10px;padding:7px 8px;text-align:center;">
+          <div style="font-weight:750;font-size:14px;">${state.attachments.length}</div>
+          <div class="small muted" style="font-size:11px;">Justificatifs</div>
+        </div>
+      </div>
+      <div class="small muted" style="display:flex;align-items:center;justify-content:space-between;">
+        <span>Fichier complet avec photos</span>
+        <span>~${mbStr} Mo</span>
+      </div>
+    </div>
+
+
+  `, `
+    <button type="button" class="btn btn-secondary btn-block" data-close-modal="1">Fermer</button>
+  `);
+
+}
+
 function openBackupModal() {
   const cfg = getDriveConfig();
   const connected = isDriveConnected(cfg);
   const approxBytes = state.attachments.reduce((acc, a) => acc + (a && a.dataUrl ? Math.round(a.dataUrl.length * 0.75) : (a?.size || 0)), 0);
+  const mbStr = (approxBytes / 1048576).toFixed(1);
   const statusBadge = !connected
-    ? `<span class="set-badge set-b-muted">Non connecté</span>`
+    ? `<span class="set-badge set-b-muted" style="flex-shrink:0;">Non connecté</span>`
     : cfg.pendingSync
-      ? `<span class="set-badge set-b-warn">En attente</span>`
-      : `<span class="set-badge set-b-ok">À jour</span>`;
+      ? `<span class="set-badge set-b-warn" style="flex-shrink:0;">En attente</span>`
+      : `<span class="set-badge set-b-ok" style="flex-shrink:0;">À jour</span>`;
   const pendingReceipts = state.attachments.filter((a) => a && a.id && a.dataUrl && !(cfg.uploadedIds || {})[a.id]).length;
 
   showModal('Sauvegarde Google Drive', `
-    <div class="card card-compact" style="margin-bottom:12px;">
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;">
-        <span style="display:flex;align-items:center;gap:7px;font-weight:700;font-size:13.5px;">
-          <span style="color:var(--accent);">${icon('Cloud', 17)}</span>
-          ${connected ? esc(cfg.accountEmail) : 'Google Drive (OAuth natif)'}
-        </span>
+    <div class="card card-compact" style="margin-bottom:14px;">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px;">
+        <div style="display:flex;align-items:center;gap:10px;min-width:0;">
+          <span class="set-ico set-ico-em" style="flex-shrink:0;">${icon('Cloud', 18)}</span>
+          <div style="min-width:0;">
+            <div style="font-weight:700;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${connected ? esc(cfg.accountEmail) : 'Google Drive'}</div>
+            <div class="small muted">${connected ? 'Compte connecté' : 'Sauvegarde cloud privée'}</div>
+          </div>
+        </div>
         ${statusBadge}
       </div>
-      <div class="small muted">${state.advances.length} avance(s) • ${state.expenses.length} dépense(s) • ${state.attachments.length} justificatif(s) (~${(approxBytes / 1048576).toFixed(1)} Mo)</div>
-      <div class="small muted" style="margin-top:4px;">Dernière synchro : ${cfg.lastSyncAt ? `<strong>${formatDateFR(cfg.lastSyncAt)}</strong>` : 'Aucune'}${connected && pendingReceipts > 0 ? ` • <span style="color:var(--warning);">${pendingReceipts} ticket(s) en attente</span>` : ''}</div>
+
+      <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:10px;">
+        <div style="background:var(--bg-input);border:1px solid var(--border);border-radius:10px;padding:7px 8px;text-align:center;">
+          <div style="font-weight:750;font-size:14px;">${state.advances.length}</div>
+          <div class="small muted" style="font-size:11px;">Avances</div>
+        </div>
+        <div style="background:var(--bg-input);border:1px solid var(--border);border-radius:10px;padding:7px 8px;text-align:center;">
+          <div style="font-weight:750;font-size:14px;">${state.expenses.length}</div>
+          <div class="small muted" style="font-size:11px;">Dépenses</div>
+        </div>
+        <div style="background:var(--bg-input);border:1px solid var(--border);border-radius:10px;padding:7px 8px;text-align:center;">
+          <div style="font-weight:750;font-size:14px;">${state.attachments.length}</div>
+          <div class="small muted" style="font-size:11px;">Justificatifs</div>
+        </div>
+      </div>
+
+      <div class="small muted" style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+        <span>Synchro : ${cfg.lastSyncAt ? `<strong>${formatDateFR(cfg.lastSyncAt)}</strong>` : 'Aucune'}${connected && pendingReceipts > 0 ? ` • <span style="color:var(--warning);">${pendingReceipts} en attente</span>` : ''}</span>
+        <span>~${mbStr} Mo</span>
+      </div>
     </div>
 
     ${!connected ? `
       <button type="button" class="btn btn-primary btn-block" id="gd-connect-btn" style="margin-bottom:10px;">
         ${icon('Cloud', 17)} Continuer avec Google
       </button>
-      <div class="small muted" style="text-align:center;line-height:1.4;margin-bottom:12px;">
-        Accès minimal (<code>drive.file</code>) : BM-SPEND ne voit que ses propres fichiers (<code>BM-SPEND_Data.json</code> et <code>BM-SPEND_Justificatifs/</code>).
+      <div class="small muted" style="display:flex;align-items:center;justify-content:center;gap:6px;margin-bottom:14px;">
+        ${icon('ShieldCheck', 14)}
+        <span>Accès limité au dossier <strong>BM-SPEND</strong> uniquement.</span>
       </div>
     ` : `
       <div style="display:flex;gap:10px;margin-bottom:10px;">
@@ -1387,10 +1451,25 @@ function openBackupModal() {
       </div>
     `}
 
-    <label class="btn btn-secondary btn-block" style="cursor:pointer;font-size:13px;">
-      ${icon('RotateCcw', 15)} Importer un fichier (.json / .bmfrais / .txt)
-      <input type="file" accept=".json,.bmfrais,.txt,application/json,text/plain" id="bk-restore-input" hidden />
-    </label>
+    <div class="set-group">
+      <button type="button" class="set-row" id="bk-export-local-btn">
+        <span class="set-ico set-ico-em">${icon('Download', 17)}</span>
+        <span class="set-row-text">
+          <span class="set-row-title" style="display:block;">Exporter une sauvegarde locale</span>
+          <span class="set-row-sub" style="display:block;">Fichier .json complet avec justificatifs</span>
+        </span>
+        ${icon('ChevronRight', 16, 'muted')}
+      </button>
+      <label class="set-row" style="cursor:pointer;">
+        <span class="set-ico set-ico-bl">${icon('RotateCcw', 17)}</span>
+        <span class="set-row-text">
+          <span class="set-row-title" style="display:block;">Importer une sauvegarde</span>
+          <span class="set-row-sub" style="display:block;">Fichier .json, .bmfrais ou .txt</span>
+        </span>
+        ${icon('ChevronRight', 16, 'muted')}
+        <input type="file" accept=".json,.bmfrais,.txt,application/json,text/plain" id="bk-restore-input" hidden />
+      </label>
+    </div>
   `, `
     <button type="button" class="btn btn-secondary btn-block" data-close-modal="1">Fermer</button>
   `);
@@ -1441,6 +1520,42 @@ function openBackupModal() {
     discBtn.onclick = async () => {
       await signOutGoogleDrive();
       openBackupModal();
+    };
+  }
+
+  const expLocalBtn = document.getElementById('bk-export-local-btn');
+  if (expLocalBtn) {
+    expLocalBtn.onclick = async () => {
+      expLocalBtn.disabled = true;
+      try {
+        const pkg = {
+          app: 'BM-SPEND',
+          version: APP_VERSION,
+          exportedAt: nowIso(),
+          data: {
+            advances: state.advances,
+            expenses: state.expenses,
+            transactions: state.transactions,
+            attachments: state.attachments,
+            clients: state.clients,
+            locations: state.locations,
+            categories: state.categories,
+            settings: [state.settings],
+            auditLogs: state.auditLogs,
+            drafts: state.drafts,
+            trash: state.trash,
+            backupHistory: state.backupHistory
+          }
+        };
+        const filename = `BM-SPEND-Sauvegarde-${todayISO()}.json`;
+        const blob = new Blob([JSON.stringify(pkg)], { type: 'application/json' });
+        await deliverBlob(blob, filename, filename);
+        toast(`Sauvegarde locale prête (${state.attachments.length} justificatif(s) inclus).`, 'ok');
+      } catch (err) {
+        toast(`Erreur lors de l'export local : ${err?.message || 'inconnue'}`, 'err');
+      } finally {
+        expLocalBtn.disabled = false;
+      }
     };
   }
 

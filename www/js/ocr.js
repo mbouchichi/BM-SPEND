@@ -1,4 +1,4 @@
-/* BM-SPEND v5.0 — Module: ocr.js (Modales, recadrage/compression image, OCR local (fra.traineddata.gz) & formulaires) */
+/* BM-SPEND v5.1 — Module: ocr.js (Modales, recadrage/compression image, OCR local (fra.traineddata.gz) & formulaires) */
 /* =========================================================================
    9. MODALS & INTERACTIVE FLOWS
    ========================================================================= */

@@ -1,4 +1,4 @@
-/* BM-SPEND v5.0 — Module: ui.js (Graphiques SVG, pages, câblage événements, verrouillage PIN & initialisation) */
+/* BM-SPEND v5.1 — Module: ui.js (Graphiques SVG, pages, câblage événements, verrouillage PIN & initialisation) */
 /* =========================================================================
    15. SVG CHARTS (Section 14.3 — Zero external dependencies, real data)
    ========================================================================= */
@@ -684,7 +684,6 @@ function renderSettings() {
   const driveConfigured = isDriveConnected(drive);
   const fullName = (prof.fullName || 'BOUCHICHI Mohamed').trim();
   const role = (prof.role || 'Technicien électromécanicien').trim();
-  const initials = fullName.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('') || 'BM';
   const themeLbl = pref.theme === 'light' ? 'Clair' : pref.theme === 'auto' ? 'Auto' : 'Sombre';
   const driveBadge = !driveConfigured
     ? '<span class="set-badge set-b-muted">Non connecté</span>'
@@ -698,30 +697,6 @@ function renderSettings() {
   return `
     ${renderHeader()}
     <h1 class="page-title" style="margin-bottom:12px;">Réglages</h1>
-
-    <button class="set-profile-card" id="set-profile" type="button">
-      <div class="set-avatar">${esc(initials)}</div>
-      <div style="flex:1;min-width:0;">
-        <div style="font-weight:700;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(fullName)}</div>
-        <div class="small muted" style="margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(role)}</div>
-      </div>
-      <span class="set-prof-edit">Modifier</span>
-    </button>
-
-    <div class="set-stats-strip">
-      <div class="set-stat-pill">
-        <div class="set-stat-val">${state.advances.length}</div>
-        <div class="set-stat-lbl">Avances</div>
-      </div>
-      <div class="set-stat-pill">
-        <div class="set-stat-val">${state.expenses.length}</div>
-        <div class="set-stat-lbl">Dépenses</div>
-      </div>
-      <div class="set-stat-pill">
-        <div class="set-stat-val">${state.attachments.length}</div>
-        <div class="set-stat-lbl">Justificatifs</div>
-      </div>
-    </div>
 
     <div class="set-sec-label">Activité &amp; référentiels</div>
     <div class="set-group">
@@ -741,10 +716,26 @@ function renderSettings() {
         </span>
         ${icon('ChevronRight', 16, 'muted')}
       </button>
+      <button class="set-row" id="set-profile" type="button">
+        <span class="set-ico set-ico-am">${icon('User', 18)}</span>
+        <span class="set-row-text">
+          <span class="set-row-title" style="display:block;">Profil technicien</span>
+          <span class="set-row-sub" style="display:block;">${esc(fullName)} • ${esc(role)}</span>
+        </span>
+        ${icon('ChevronRight', 16, 'muted')}
+      </button>
     </div>
 
-    <div class="set-sec-label">Données &amp; sauvegarde</div>
+    <div class="set-sec-label">Sauvegarde et restauration</div>
     <div class="set-group">
+      <button class="set-row" id="set-local-backup" type="button">
+        <span class="set-ico set-ico-bl">${icon('Download', 18)}</span>
+        <span class="set-row-text">
+          <span class="set-row-title" style="display:block;">Sauvegarde locale</span>
+          <span class="set-row-sub" style="display:block;">Exporter ou importer un fichier (.json)</span>
+        </span>
+        ${icon('ChevronRight', 16, 'muted')}
+      </button>
       <button class="set-row" id="set-backup" type="button">
         <span class="set-ico set-ico-em">${icon('Cloud', 18)}</span>
         <span class="set-row-text">
@@ -803,17 +794,54 @@ function renderSettings() {
   `;
 }
 
+function renderClientsPage() {
+  const q = (state.clientSearch || '').toLowerCase();
+  const filtered = state.clients.filter((c) => !q || `${c.name} ${c.city || ''}`.toLowerCase().includes(q));
+  return `
+    <div class="header-bar">
+      <button class="btn btn-secondary btn-sm" id="clients-back-btn" type="button">${icon('ArrowLeft', 16)} Réglages</button>
+      <button class="btn btn-primary btn-sm" id="cp-add-btn" type="button">${icon('Plus', 16)} Client</button>
+    </div>
+    <h1 class="page-title" style="margin:8px 0 12px;">Clients et sites (${state.clients.length})</h1>
+    <div class="search-box" style="margin-bottom:12px;">
+      ${icon('Search', 18)}
+      <input class="input" id="cp-search" placeholder="Rechercher un client ou une ville..." value="${esc(state.clientSearch || '')}" />
+    </div>
+    ${filtered.length === 0 ? `
+      <div class="card card-compact" style="text-align:center;">
+        <div class="small muted">${state.clients.length === 0 ? 'Aucun client enregistré pour le moment.' : 'Aucun client ne correspond à cette recherche.'}</div>
+      </div>
+    ` : `<div class="set-group">
+      ${filtered.map((c) => `
+        <div class="set-row" style="cursor:default;">
+          <span class="set-ico set-ico-em">${icon('Building2', 17)}</span>
+          <span class="set-row-text">
+            <span class="set-row-title" style="display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(c.name)}</span>
+            <span class="set-row-sub" style="display:block;">${esc(c.city || 'Ville non renseignée')} • ${state.expenses.filter((e) => (e.clientName || '').toLowerCase() === c.name.toLowerCase()).length} dépense(s)</span>
+          </span>
+          <span style="display:flex;gap:6px;flex-shrink:0;">
+            <button type="button" class="btn btn-secondary btn-sm" data-cp-edit="${esc(c.id)}" aria-label="Modifier">${icon('Pencil', 14)}</button>
+            <button type="button" class="btn btn-danger btn-sm" data-cp-del="${esc(c.id)}" aria-label="Supprimer">${icon('Trash2', 14)}</button>
+          </span>
+        </div>
+      `).join('')}
+    </div>`}
+  `;
+}
+
 function renderBottomNav() {
   const r = state.route;
-  const showFab = (r === 'home' || r === 'advances');
   return `
-    ${showFab ? `<button type="button" class="fab-btn" id="nav-add-expense" aria-label="Ajouter une dépense">${icon('Plus', 20)}<span>Dépense</span></button>` : ''}
     <nav class="bottom-nav" aria-label="Navigation principale">
-      <div class="bottom-nav-inner m3-nav">
-        <button class="nav-item ${r === 'home' ? 'active' : ''}" data-nav="home"><span class="nav-pill">${icon('House', 20)}</span><span>Accueil</span></button>
-        <button class="nav-item ${r === 'advances' || r === 'advance-detail' ? 'active' : ''}" data-nav="advances"><span class="nav-pill">${icon('Wallet', 20)}</span><span>Avances</span></button>
-        <button class="nav-item ${r === 'reports' ? 'active' : ''}" data-nav="reports"><span class="nav-pill">${icon('ChartNoAxesColumnIncreasing', 20)}</span><span>Rapports</span></button>
-        <button class="nav-item ${r === 'settings' ? 'active' : ''}" data-nav="settings"><span class="nav-pill">${icon('Settings', 20)}</span><span>Réglages</span></button>
+      <div class="bottom-nav-inner">
+        <button class="nav-item ${r === 'home' ? 'active' : ''}" data-nav="home">${icon('House', 20)}<span>Accueil</span></button>
+        <button class="nav-item ${r === 'advances' || r === 'advance-detail' ? 'active' : ''}" data-nav="advances">${icon('Wallet', 20)}<span>Avances</span></button>
+        <button class="nav-add-wrap" id="nav-add-expense" type="button" aria-label="Ajouter une dépense">
+          <span class="nav-add-circle">${icon('Plus', 24)}</span>
+          <span>Dépense</span>
+        </button>
+        <button class="nav-item ${r === 'reports' ? 'active' : ''}" data-nav="reports">${icon('ChartNoAxesColumnIncreasing', 20)}<span>Rapports</span></button>
+        <button class="nav-item ${r === 'settings' || r === 'clients' ? 'active' : ''}" data-nav="settings">${icon('Settings', 20)}<span>Réglages</span></button>
       </div>
     </nav>
   `;
@@ -970,6 +998,7 @@ function render() {
   else if (state.route === 'ledger') pageHtml = renderLedger();
   else if (state.route === 'receivables') pageHtml = renderReceivablesPage();
   else if (state.route === 'settings') pageHtml = renderSettings();
+  else if (state.route === 'clients') pageHtml = renderClientsPage();
 
   const animCls = pendingSwipeAnim === 'next' ? ' swipe-next' : (pendingSwipeAnim === 'prev' ? ' swipe-prev' : '');
   pendingSwipeAnim = '';
@@ -1361,7 +1390,35 @@ function bindEvents() {
     };
   }
 
-  bindClick('set-clients', () => openClientsModal());
+  bindClick('set-clients', () => navigate('clients'));
+  bindClick('clients-back-btn', () => navigate('settings'));
+  bindClick('cp-add-btn', () => openClientFormModal(null));
+  const cpSearch = document.getElementById('cp-search');
+  if (cpSearch) cpSearch.oninput = (e) => {
+    const val = e.target.value;
+    state.clientSearch = val;
+    render();
+    const inp = document.getElementById('cp-search');
+    if (inp) { inp.focus(); inp.setSelectionRange(val.length, val.length); }
+  };
+  document.querySelectorAll('[data-cp-edit]').forEach((b) => {
+    b.onclick = () => {
+      const c = state.clients.find((x) => x.id === b.getAttribute('data-cp-edit'));
+      if (c) openClientFormModal(c);
+    };
+  });
+  document.querySelectorAll('[data-cp-del]').forEach((b) => {
+    b.onclick = () => {
+      const c = state.clients.find((x) => x.id === b.getAttribute('data-cp-del'));
+      if (!c) return;
+      confirmAction('Supprimer le client', `Supprimer « ${c.name} » de la liste des clients ?`, async () => {
+        await BMDB.atomic(['clients'], (s) => s.clients.delete(c.id));
+        await loadState();
+        toast('Client supprimé.', 'ok');
+        render();
+      });
+    };
+  });
   bindClick('cli-back-btn', () => navigate('settings'));
   bindClick('cli-new-btn', () => openClientFormModal(null));
   const cliSearch = document.getElementById('cli-search');
@@ -1632,6 +1689,7 @@ function bindEvents() {
     }
   });
 
+  bindClick('set-local-backup', openLocalBackupModal);
   bindClick('set-backup', openBackupModal);
 
   bindClick('set-trash', () => {
