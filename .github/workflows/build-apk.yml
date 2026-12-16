@@ -1,1 +1,138 @@
+name: Build BM-SPEND Android APK (v5.0)
 
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Récupérer le projet
+        uses: actions/checkout@v4
+
+      - name: Installer Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Installer Java 17 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Installer les dépendances Capacitor 6
+        run: npm install --no-audit --no-fund
+
+      - name: Embarquer Tesseract.js localement (sans CDN à l'exécution)
+        run: |
+          mkdir -p www/vendor
+          curl -fsSL "https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js" -o www/vendor/tesseract.min.js
+          test -s www/vendor/tesseract.min.js
+
+      - name: Ajouter et synchroniser la plateforme Android
+        run: |
+          if [ ! -d "android" ]; then npx cap add android; fi
+          npx cap sync android
+
+      - name: Installer les vraies icônes BM-SPEND
+        run: |
+          cp -r android-icons/mipmap-* android/app/src/main/res/
+          cp android-icons/values/ic_launcher_background.xml android/app/src/main/res/values/ic_launcher_background.xml
+
+      - name: Ajouter les permissions CAMERA & USE_BIOMETRIC
+        run: |
+          MANIFEST="android/app/src/main/AndroidManifest.xml"
+          if ! grep -q "android.permission.CAMERA" "$MANIFEST"; then
+            sed -i 's|<application|<uses-permission android:name="android.permission.CAMERA" />\n    <application|' "$MANIFEST"
+          fi
+          if ! grep -q "android.permission.USE_BIOMETRIC" "$MANIFEST"; then
+            sed -i 's|<application|<uses-permission android:name="android.permission.USE_BIOMETRIC" />\n    <application|' "$MANIFEST"
+          fi
+
+      - name: Configurer versionCode (auto) et versionName 5.0
+        run: |
+          sed -i "s/versionCode [0-9]\+/versionCode ${{ github.run_number }}/" android/app/build.gradle
+          sed -i 's/versionName ".*"/versionName "5.0"/' android/app/build.gradle
+
+      - name: Ajouter le pont natif FLAG_SECURE et barres système dans MainActivity
+        run: |
+          MAIN=$(find android/app/src/main/java -name "MainActivity.java" | head -n 1)
+          if [ -n "$MAIN" ] && ! grep -q "BMSpendSecure" "$MAIN"; then
+            python3 - << 'PYEOF'
+          import os, glob
+          main_path = glob.glob("android/app/src/main/java/**/MainActivity.java", recursive=True)[0]
+          with open(main_path, "r", encoding="utf-8") as f:
+              code = f.read()
+          code = code.replace(
+              "public class MainActivity extends BridgeActivity {}",
+              """public class MainActivity extends BridgeActivity {
+              @Override
+              public void onStart() {
+                  super.onStart();
+                  getBridge().getWebView().addJavascriptInterface(new Object() {
+                      @android.webkit.JavascriptInterface
+                      public void setSecureScreen(final boolean enable) {
+                          runOnUiThread(() -> {
+                              if (enable) {
+                                  getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
+                              } else {
+                                  getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
+                              }
+                          });
+                      }
+
+                      @android.webkit.JavascriptInterface
+                      public void setSystemBarsTheme(final String bgHex, final boolean lightIcons) {
+                          runOnUiThread(() -> {
+                              try {
+                                  int color = android.graphics.Color.parseColor(bgHex);
+                                  getWindow().setStatusBarColor(color);
+                                  getWindow().setNavigationBarColor(color);
+                                  androidx.core.view.WindowInsetsControllerCompat ctrl =
+                                      new androidx.core.view.WindowInsetsControllerCompat(getWindow(), getWindow().getDecorView());
+                                  ctrl.setAppearanceLightStatusBars(lightIcons);
+                                  ctrl.setAppearanceLightNavigationBars(lightIcons);
+                              } catch (Exception ignored) {}
+                          });
+                      }
+                  }, "BMSpendSecure");
+              }
+          }"""
+          )
+          with open(main_path, "w", encoding="utf-8") as f:
+              f.write(code)
+          PYEOF
+          fi
+
+      - name: Compiler l'APK Android (Release signé si secrets présents, sinon Debug)
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          cd android
+          chmod +x gradlew
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > app/release.keystore
+            ./gradlew assembleRelease --no-daemon \
+              -Pandroid.injected.signing.store.file=release.keystore \
+              -Pandroid.injected.signing.store.password="$KEYSTORE_PASSWORD" \
+              -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \
+              -Pandroid.injected.signing.key.password="$KEY_PASSWORD"
+          else
+            ./gradlew assembleDebug --no-daemon
+          fi
+
+      - name: Publier l'APK BM-SPEND v5.0
+        uses: actions/upload-artifact@v4
+        with:
+          name: BM-SPEND-Android-v5.0-APK
+          path: |
+            android/app/build/outputs/apk/release/app-release.apk
+            android/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 30
