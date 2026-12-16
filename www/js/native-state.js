@@ -258,7 +258,7 @@ function applyTheme() {
     effective = window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
   }
   document.documentElement.setAttribute('data-theme', effective);
-  const bgHex = effective === 'light' ? '#F3F5F8' : '#000000';
+  const bgHex = effective === 'light' ? '#F3F5F8' : '#101214';
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta) meta.setAttribute('content', bgHex);
   const isLight = effective === 'light';

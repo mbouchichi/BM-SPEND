@@ -407,7 +407,7 @@ function renderReports() {
     byCat[c.name] = (byCat[c.name] || 0) + e.amountCents;
   });
   const slices = Object.entries(byCat).map(([label, value]) => ({ label, value })).sort((a, b) => b.value - a.value);
-  const barColors = ['#6B8AFF', '#2DD4BF', '#F5B951', '#C084FC', '#F48C72', '#94A3B8'];
+  const barColors = ['#34D399', '#60A5FA', '#A78BFA', '#F59E0B', '#94A3B8', '#22C55E', '#F472B6'];
 
   const byMonth = {};
   filtered.forEach((e) => {
@@ -420,8 +420,8 @@ function renderReports() {
     ${renderHeader()}
     <h1 class="page-title">Rapports et statistiques</h1>
     <div class="pills-row" style="margin-top:8px;align-items:center;">
-      <button type="button" class="pill active" id="rep-period-sheet-btn">
-        ${{ all: 'Toutes', today: 'Aujourd’hui', month: 'Ce mois', year: 'Cette année' }[period] || 'Toutes'} ▾
+      <button type="button" class="pill" id="rep-period-sheet-btn" aria-label="Choisir la période">
+        ${icon('SlidersHorizontal', 14)}
       </button>
       ${[['all', 'Toutes'], ['today', 'Aujourd’hui'], ['month', 'Ce mois'], ['year', 'Cette année']].map(([k, l]) => `
         <button class="pill ${period === k ? 'active' : ''}" data-rep-period="${k}">${l}</button>
@@ -1817,7 +1817,7 @@ setInterval(() => {
   if (!cap || !cap.isNativePlatform || !cap.isNativePlatform()) return;
   try {
     if (cap.Plugins && cap.Plugins.StatusBar) {
-      cap.Plugins.StatusBar.setBackgroundColor({ color: '#000000' }).catch(() => {});
+      cap.Plugins.StatusBar.setBackgroundColor({ color: '#101214' }).catch(() => {});
       cap.Plugins.StatusBar.setStyle({ style: 'DARK' }).catch(() => {});
     }
   } catch (_) {}
@@ -1862,7 +1862,11 @@ if (typeof document !== 'undefined') {
 }
 loadState().then(() => {
   applySecureScreenFlag(!!state.settings.security?.flagSecure);
-  syncLocalNotifications();
+  if (state.settings.preferences?.localNotifications !== false) {
+    requestLocalNotificationsPermission().then(() => syncLocalNotifications()).catch(() => {});
+  } else {
+    syncLocalNotifications();
+  }
   if (state.settings.security.pinEnabled) state.locked = true;
   render();
   clearTimeout(__splashSafetyTimer);

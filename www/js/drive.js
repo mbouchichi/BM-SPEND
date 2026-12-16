@@ -974,6 +974,7 @@ const DRIVE_UPLOAD_BASE = 'https://www.googleapis.com/upload/drive/v3';
 const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
 let driveSyncInProgress = false;
 let driveAccessToken = '';
+let googleAuthInitialized = false;
 
 function getDriveConfig() {
   const base = {
@@ -1027,6 +1028,13 @@ async function ensureDriveAccessToken({ interactive = false } = {}) {
     return null;
   }
   try {
+    if (!googleAuthInitialized && typeof ga.initialize === 'function') {
+      await ga.initialize({
+        scopes: ['profile', 'email', 'https://www.googleapis.com/auth/drive.file'],
+        grantOfflineAccess: true
+      });
+      googleAuthInitialized = true;
+    }
     const user = interactive ? await ga.signIn() : await ga.refresh();
     const token = (user && (user.authentication?.accessToken || user.accessToken)) || '';
     if (token) {

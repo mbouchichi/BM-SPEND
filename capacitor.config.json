@@ -6,13 +6,13 @@
     "androidScheme": "https"
   },
   "android": {
-    "backgroundColor": "#000000"
+    "backgroundColor": "#101214"
   },
   "plugins": {
     "SplashScreen": {
       "launchShowDuration": 2500,
       "launchAutoHide": false,
-      "backgroundColor": "#000000",
+      "backgroundColor": "#101214",
       "showSpinner": false,
       "androidScaleType": "CENTER_INSIDE"
     },
@@ -21,7 +21,7 @@
       "style": "DARK"
     },
     "StatusBar": {
-      "backgroundColor": "#000000",
+      "backgroundColor": "#101214",
       "style": "DARK"
     },
     "GoogleAuth": {
@@ -30,7 +30,7 @@
         "email",
         "https://www.googleapis.com/auth/drive.file"
       ],
-      "serverClientId": "433390128311-bdvlhv2bl5cc11g196q1a6iu2pac4ipl.apps.googleusercontent.com",
+      "serverClientId": "REMPLACER_PAR_VOTRE_WEB_CLIENT_ID.apps.googleusercontent.com",
       "forceCodeForRefreshToken": true
     }
   }
