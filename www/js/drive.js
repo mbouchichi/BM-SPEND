@@ -1361,102 +1361,17 @@ function openLocalBackupModal() {
         </div>
       </div>
       <div class="small muted" style="display:flex;align-items:center;justify-content:space-between;">
-        <span>Fichier complet avec photos</span>
+        <span>Copie complète avec toutes les photos</span>
         <span>~${mbStr} Mo</span>
       </div>
     </div>
-
-
-  `, `
-    <button type="button" class="btn btn-secondary btn-block" data-close-modal="1">Fermer</button>
-  `);
-
-}
-
-function openBackupModal() {
-  const cfg = getDriveConfig();
-  const connected = isDriveConnected(cfg);
-  const approxBytes = state.attachments.reduce((acc, a) => acc + (a && a.dataUrl ? Math.round(a.dataUrl.length * 0.75) : (a?.size || 0)), 0);
-  const mbStr = (approxBytes / 1048576).toFixed(1);
-  const statusBadge = !connected
-    ? `<span class="set-badge set-b-muted" style="flex-shrink:0;">Non connecté</span>`
-    : cfg.pendingSync
-      ? `<span class="set-badge set-b-warn" style="flex-shrink:0;">En attente</span>`
-      : `<span class="set-badge set-b-ok" style="flex-shrink:0;">À jour</span>`;
-  const pendingReceipts = state.attachments.filter((a) => a && a.id && a.dataUrl && !(cfg.uploadedIds || {})[a.id]).length;
-
-  showModal('Sauvegarde Google Drive', `
-    <div class="card card-compact" style="margin-bottom:14px;">
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px;">
-        <div style="display:flex;align-items:center;gap:10px;min-width:0;">
-          <span class="set-ico set-ico-em" style="flex-shrink:0;">${icon('Cloud', 18)}</span>
-          <div style="min-width:0;">
-            <div style="font-weight:700;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${connected ? esc(cfg.accountEmail) : 'Google Drive'}</div>
-            <div class="small muted">${connected ? 'Compte connecté' : 'Sauvegarde cloud privée'}</div>
-          </div>
-        </div>
-        ${statusBadge}
-      </div>
-
-      <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:10px;">
-        <div style="background:var(--bg-input);border:1px solid var(--border);border-radius:10px;padding:7px 8px;text-align:center;">
-          <div style="font-weight:750;font-size:14px;">${state.advances.length}</div>
-          <div class="small muted" style="font-size:11px;">Avances</div>
-        </div>
-        <div style="background:var(--bg-input);border:1px solid var(--border);border-radius:10px;padding:7px 8px;text-align:center;">
-          <div style="font-weight:750;font-size:14px;">${state.expenses.length}</div>
-          <div class="small muted" style="font-size:11px;">Dépenses</div>
-        </div>
-        <div style="background:var(--bg-input);border:1px solid var(--border);border-radius:10px;padding:7px 8px;text-align:center;">
-          <div style="font-weight:750;font-size:14px;">${state.attachments.length}</div>
-          <div class="small muted" style="font-size:11px;">Justificatifs</div>
-        </div>
-      </div>
-
-      <div class="small muted" style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
-        <span>Synchro : ${cfg.lastSyncAt ? `<strong>${formatDateFR(cfg.lastSyncAt)}</strong>` : 'Aucune'}${connected && pendingReceipts > 0 ? ` • <span style="color:var(--warning);">${pendingReceipts} en attente</span>` : ''}</span>
-        <span>~${mbStr} Mo</span>
-      </div>
-    </div>
-
-    ${!connected ? `
-      <button type="button" class="btn btn-primary btn-block" id="gd-connect-btn" style="margin-bottom:10px;">
-        ${icon('Cloud', 17)} Continuer avec Google
-      </button>
-      <div class="small muted" style="display:flex;align-items:center;justify-content:center;gap:6px;margin-bottom:14px;">
-        ${icon('ShieldCheck', 14)}
-        <span>Accès limité au dossier <strong>BM-SPEND</strong> uniquement.</span>
-      </div>
-    ` : `
-      <div style="display:flex;gap:10px;margin-bottom:10px;">
-        <button type="button" class="btn btn-primary" id="gd-sync-btn" style="flex:1;">${icon('Upload', 16)} Sauvegarder</button>
-        <button type="button" class="btn btn-secondary" id="gd-restore-btn" style="flex:1;">${icon('Download', 16)} Restaurer</button>
-      </div>
-      <div id="gd-progress" class="small" style="color:var(--accent);min-height:16px;text-align:center;margin-bottom:6px;"></div>
-
-      <div class="set-group" style="margin-bottom:12px;">
-        <label class="set-row" style="cursor:pointer;">
-          <span class="set-row-text">
-            <span class="set-row-title" style="display:block;">Synchro auto quotidienne</span>
-            <span class="set-row-sub" style="display:block;">1 fois/jour uniquement si modifié</span>
-          </span>
-          <input type="checkbox" id="gd-auto-toggle" ${cfg.autoSync !== false ? 'checked' : ''} style="width:18px;height:18px;accent-color:var(--btn-primary);" />
-        </label>
-        <button type="button" class="set-row" id="gd-disconnect-btn">
-          <span class="set-row-text">
-            <span class="set-row-title" style="display:block;color:var(--danger);">Déconnecter le compte Google</span>
-            <span class="set-row-sub" style="display:block;">Vos données locales restent intactes</span>
-          </span>
-        </button>
-      </div>
-    `}
 
     <div class="set-group">
       <button type="button" class="set-row" id="bk-export-local-btn">
         <span class="set-ico set-ico-em">${icon('Download', 17)}</span>
         <span class="set-row-text">
           <span class="set-row-title" style="display:block;">Exporter une sauvegarde locale</span>
-          <span class="set-row-sub" style="display:block;">Fichier .json complet avec justificatifs</span>
+          <span class="set-row-sub" style="display:block;">Copie complète avec toutes les photos</span>
         </span>
         ${icon('ChevronRight', 16, 'muted')}
       </button>
@@ -1464,7 +1379,7 @@ function openBackupModal() {
         <span class="set-ico set-ico-bl">${icon('RotateCcw', 17)}</span>
         <span class="set-row-text">
           <span class="set-row-title" style="display:block;">Importer une sauvegarde</span>
-          <span class="set-row-sub" style="display:block;">Fichier .json, .bmfrais ou .txt</span>
+          <span class="set-row-sub" style="display:block;">Depuis une sauvegarde enregistrée</span>
         </span>
         ${icon('ChevronRight', 16, 'muted')}
         <input type="file" accept=".json,.bmfrais,.txt,application/json,text/plain" id="bk-restore-input" hidden />
@@ -1473,55 +1388,6 @@ function openBackupModal() {
   `, `
     <button type="button" class="btn btn-secondary btn-block" data-close-modal="1">Fermer</button>
   `);
-
-  const progEl = document.getElementById('gd-progress');
-  const setProg = (msg) => { if (progEl) progEl.textContent = msg || ''; };
-
-  const connectBtn = document.getElementById('gd-connect-btn');
-  if (connectBtn) {
-    connectBtn.onclick = async () => {
-      connectBtn.disabled = true;
-      const ok = await signInGoogleDrive();
-      connectBtn.disabled = false;
-      if (ok) openBackupModal();
-    };
-  }
-
-  const autoTog = document.getElementById('gd-auto-toggle');
-  if (autoTog) {
-    autoTog.onchange = async (e) => {
-      await saveDriveConfig({ autoSync: !!e.target.checked });
-      toast(e.target.checked ? 'Synchro auto quotidienne activée.' : 'Synchro auto désactivée.', 'ok');
-    };
-  }
-
-  const syncBtn = document.getElementById('gd-sync-btn');
-  if (syncBtn) {
-    syncBtn.onclick = async () => {
-      syncBtn.disabled = true;
-      const res = await syncToGoogleDrive({ force: true, onProgress: setProg });
-      syncBtn.disabled = false;
-      if (res.ok) {
-        setProg(`Terminé : ${res.kb} Ko base + ${res.uploadedCount || 0} ticket(s).`);
-        openBackupModal();
-      }
-    };
-  }
-
-  const restBtn = document.getElementById('gd-restore-btn');
-  if (restBtn) {
-    restBtn.onclick = async () => {
-      await restoreFromGoogleDrive(setProg);
-    };
-  }
-
-  const discBtn = document.getElementById('gd-disconnect-btn');
-  if (discBtn) {
-    discBtn.onclick = async () => {
-      await signOutGoogleDrive();
-      openBackupModal();
-    };
-  }
 
   const expLocalBtn = document.getElementById('bk-export-local-btn');
   if (expLocalBtn) {
@@ -1577,6 +1443,140 @@ function openBackupModal() {
       toast('Fichier de sauvegarde invalide ou corrompu. Vos données actuelles sont intactes.', 'err');
     }
   };
+}
+
+function openBackupModal() {
+  const cfg = getDriveConfig();
+  const connected = isDriveConnected(cfg);
+  const approxBytes = state.attachments.reduce((acc, a) => acc + (a && a.dataUrl ? Math.round(a.dataUrl.length * 0.75) : (a?.size || 0)), 0);
+  const mbStr = (approxBytes / 1048576).toFixed(1);
+  const statusBadge = !connected
+    ? `<span class="set-badge set-b-muted" style="flex-shrink:0;">Non connecté</span>`
+    : cfg.pendingSync
+      ? `<span class="set-badge set-b-warn" style="flex-shrink:0;">En attente</span>`
+      : `<span class="set-badge set-b-ok" style="flex-shrink:0;">À jour</span>`;
+  const pendingReceipts = state.attachments.filter((a) => a && a.id && a.dataUrl && !(cfg.uploadedIds || {})[a.id]).length;
+
+  showModal('Sauvegarde Google Drive', `
+    <div class="card card-compact" style="margin-bottom:14px;">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px;">
+        <div style="display:flex;align-items:center;gap:10px;min-width:0;">
+          <span class="set-ico set-ico-em" style="flex-shrink:0;">${icon('Cloud', 18)}</span>
+          <div style="min-width:0;">
+            <div style="font-weight:700;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${connected ? esc(cfg.accountEmail) : 'Google Drive'}</div>
+            <div class="small muted">${connected ? 'Compte connecté' : 'Sauvegarde en ligne privée'}</div>
+          </div>
+        </div>
+        ${statusBadge}
+      </div>
+
+      <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:10px;">
+        <div style="background:var(--bg-input);border:1px solid var(--border);border-radius:10px;padding:7px 8px;text-align:center;">
+          <div style="font-weight:750;font-size:14px;">${state.advances.length}</div>
+          <div class="small muted" style="font-size:11px;">Avances</div>
+        </div>
+        <div style="background:var(--bg-input);border:1px solid var(--border);border-radius:10px;padding:7px 8px;text-align:center;">
+          <div style="font-weight:750;font-size:14px;">${state.expenses.length}</div>
+          <div class="small muted" style="font-size:11px;">Dépenses</div>
+        </div>
+        <div style="background:var(--bg-input);border:1px solid var(--border);border-radius:10px;padding:7px 8px;text-align:center;">
+          <div style="font-weight:750;font-size:14px;">${state.attachments.length}</div>
+          <div class="small muted" style="font-size:11px;">Justificatifs</div>
+        </div>
+      </div>
+
+      <div class="small muted" style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+        <span>Dernière sauvegarde : ${cfg.lastSyncAt ? `<strong>${formatDateFR(cfg.lastSyncAt)}</strong>` : 'Aucune'}${connected && pendingReceipts > 0 ? ` • <span style="color:var(--warning);">${pendingReceipts} en attente</span>` : ''}</span>
+        <span>~${mbStr} Mo</span>
+      </div>
+    </div>
+
+    ${!connected ? `
+      <button type="button" class="btn btn-primary btn-block" id="gd-connect-btn" style="margin-bottom:10px;">
+        ${icon('Cloud', 17)} Continuer avec Google
+      </button>
+      <div class="small muted" style="display:flex;align-items:center;justify-content:center;gap:6px;margin-bottom:14px;">
+        ${icon('ShieldCheck', 14)}
+        <span>Accès limité au dossier <strong>BM-SPEND</strong> uniquement.</span>
+      </div>
+    ` : `
+      <div style="display:flex;gap:10px;margin-bottom:10px;">
+        <button type="button" class="btn btn-primary" id="gd-sync-btn" style="flex:1;">${icon('Upload', 16)} Sauvegarder</button>
+        <button type="button" class="btn btn-secondary" id="gd-restore-btn" style="flex:1;">${icon('Download', 16)} Restaurer</button>
+      </div>
+      <div id="gd-progress" class="small" style="color:var(--accent);min-height:16px;text-align:center;margin-bottom:6px;"></div>
+
+      <div class="set-group" style="margin-bottom:12px;">
+        <label class="set-row" style="cursor:pointer;">
+          <span class="set-row-text">
+            <span class="set-row-title" style="display:block;">Sauvegarde automatique</span>
+            <span class="set-row-sub" style="display:block;">1 fois par jour si des données ont changé</span>
+          </span>
+          <input type="checkbox" id="gd-auto-toggle" ${cfg.autoSync !== false ? 'checked' : ''} style="width:18px;height:18px;accent-color:var(--btn-primary);" />
+        </label>
+        <button type="button" class="set-row" id="gd-disconnect-btn">
+          <span class="set-row-text">
+            <span class="set-row-title" style="display:block;color:var(--danger);">Déconnecter le compte Google</span>
+            <span class="set-row-sub" style="display:block;">Vos données locales restent intactes</span>
+          </span>
+        </button>
+      </div>
+    `}
+
+
+  `, `
+    <button type="button" class="btn btn-secondary btn-block" data-close-modal="1">Fermer</button>
+  `);
+
+  const progEl = document.getElementById('gd-progress');
+  const setProg = (msg) => { if (progEl) progEl.textContent = msg || ''; };
+
+  const connectBtn = document.getElementById('gd-connect-btn');
+  if (connectBtn) {
+    connectBtn.onclick = async () => {
+      connectBtn.disabled = true;
+      const ok = await signInGoogleDrive();
+      connectBtn.disabled = false;
+      if (ok) openBackupModal();
+    };
+  }
+
+  const autoTog = document.getElementById('gd-auto-toggle');
+  if (autoTog) {
+    autoTog.onchange = async (e) => {
+      await saveDriveConfig({ autoSync: !!e.target.checked });
+      toast(e.target.checked ? 'Sauvegarde automatique activée.' : 'Synchro auto désactivée.', 'ok');
+    };
+  }
+
+  const syncBtn = document.getElementById('gd-sync-btn');
+  if (syncBtn) {
+    syncBtn.onclick = async () => {
+      syncBtn.disabled = true;
+      const res = await syncToGoogleDrive({ force: true, onProgress: setProg });
+      syncBtn.disabled = false;
+      if (res.ok) {
+        setProg(`Terminé : ${res.kb} Ko base + ${res.uploadedCount || 0} ticket(s).`);
+        openBackupModal();
+      }
+    };
+  }
+
+  const restBtn = document.getElementById('gd-restore-btn');
+  if (restBtn) {
+    restBtn.onclick = async () => {
+      await restoreFromGoogleDrive(setProg);
+    };
+  }
+
+  const discBtn = document.getElementById('gd-disconnect-btn');
+  if (discBtn) {
+    discBtn.onclick = async () => {
+      await signOutGoogleDrive();
+      openBackupModal();
+    };
+  }
+
 }
 
 if (typeof window !== 'undefined' && window.addEventListener) {

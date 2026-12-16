@@ -691,8 +691,8 @@ function renderSettings() {
       ? '<span class="set-badge set-b-warn">En attente</span>'
       : '<span class="set-badge set-b-ok">À jour</span>';
   const driveSub = drive.lastSyncAt
-    ? `Synchro auto 1×/jour · ${formatDateFR(drive.lastSyncAt)}`
-    : 'Synchro auto 1×/jour si modifié';
+    ? `Sauvegarde auto · ${formatDateFR(drive.lastSyncAt)}`
+    : 'Sauvegarde auto 1 fois par jour';
   const trashDays = pref.trashRetentionDays || 15;
   return `
     ${renderHeader()}
@@ -732,7 +732,7 @@ function renderSettings() {
         <span class="set-ico set-ico-bl">${icon('Download', 18)}</span>
         <span class="set-row-text">
           <span class="set-row-title" style="display:block;">Sauvegarde locale</span>
-          <span class="set-row-sub" style="display:block;">Exporter ou importer un fichier (.json)</span>
+          <span class="set-row-sub" style="display:block;">Enregistrer ou restaurer sur le téléphone</span>
         </span>
         ${icon('ChevronRight', 16, 'muted')}
       </button>
@@ -784,7 +784,7 @@ function renderSettings() {
         <span class="set-ico set-ico-em">${icon('ShieldCheck', 18)}</span>
         <span class="set-row-text">
           <span class="set-row-title" style="display:block;">À propos de BM-SPEND</span>
-          <span class="set-row-sub" style="display:block;">Version ${APP_VERSION} • Android native</span>
+          <span class="set-row-sub" style="display:block;">Version ${APP_VERSION}</span>
         </span>
         ${icon('ChevronRight', 16, 'muted')}
       </button>
@@ -1764,7 +1764,7 @@ function bindEvents() {
     const lastBk = state.backupHistory[0];
     const driveCfgAbout = getDriveConfig();
     showModal('À propos de BM-SPEND', `
-      <p class="small muted" style="margin-top:0;"><strong>BM-SPEND v${APP_VERSION}</strong> — Gestion personnelle des avances et dépenses professionnelles (Android native).</p>
+      <p class="small muted" style="margin-top:0;"><strong>BM-SPEND v${APP_VERSION}</strong> — Gestion personnelle des avances et dépenses professionnelles (Application Android).</p>
       <div class="card card-compact" style="margin-bottom:12px;">
         <div class="list-row"><span class="muted">Développeur</span><strong>BOUCHICHI Mohamed</strong></div>
         <div class="list-row"><span class="muted">Version</span><strong>${APP_VERSION}</strong></div>
