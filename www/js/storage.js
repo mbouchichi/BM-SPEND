@@ -1,4 +1,4 @@
-/* BM-SPEND v5.1 — Module: storage.js (IndexedDB (12 stores), moteur financier & sécurité Web Crypto) */
+/* BM-SPEND v5.2 — Module: storage.js (IndexedDB (12 stores), moteur financier & sécurité Web Crypto) */
 /* =========================================================================
    3. INDEXEDDB PERSISTENCE LAYER (Section 22 — 12 Stores, Atomic Tx)
    ========================================================================= */
@@ -39,7 +39,7 @@ const DEFAULT_SETTINGS = {
   profile: {
     fullName: '',
     company: '',
-    role: 'Technicien électromécanicien',
+    role: '',
     logoDataUrl: '',
     signatureDataUrl: ''
   },

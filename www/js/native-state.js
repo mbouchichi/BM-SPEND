@@ -1,4 +1,4 @@
-/* BM-SPEND v5.1 — Module: native-state.js (État global, navigation, notifications locales, biométrie, FLAG_SECURE & bottom sheets) */
+/* BM-SPEND v5.2 — Module: native-state.js (État global, navigation, notifications locales, biométrie, FLAG_SECURE & bottom sheets) */
 /* =========================================================================
    8. APP STATE & NAVIGATION
    ========================================================================= */
@@ -24,7 +24,7 @@ const state = {
 
 
 /* =========================================================================
-   BM-SPEND v5.1 — Native Helpers (Haptics, Biometric, FLAG_SECURE, Sheets)
+   BM-SPEND v5.2 — Native Helpers (Haptics, Biometric, FLAG_SECURE, Sheets)
    ========================================================================= */
 
 const NOTIF_ID_DRIVE = 1001;

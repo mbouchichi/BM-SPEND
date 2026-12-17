@@ -1,4 +1,4 @@
-/* BM-SPEND v5.1 — Module: ocr.js (Modales, recadrage/compression image, OCR local (fra.traineddata.gz) & formulaires) */
+/* BM-SPEND v5.2 — Module: ocr.js (Modales, recadrage/compression image, OCR local (fra.traineddata.gz) & formulaires) */
 /* =========================================================================
    9. MODALS & INTERACTIVE FLOWS
    ========================================================================= */
@@ -930,7 +930,17 @@ function openPhotoEditorModal(initialDataUrl, { onConfirm, onRetake }) {
    ========================================================================= */
 function openAdvanceModal(editAdvance = null) {
   const isEdit = !!editAdvance;
-  const defaultRef = isEdit ? editAdvance.reference : '';
+  const _suggestAdvRef = (isoDate) => {
+    const m = String(isoDate || todayISO()).match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    const base = m ? `${m[3]}${m[2]}${m[1].slice(2)}` : '';
+    if (!base) return '';
+    const exists = (r) => state.advances.some((a) => a.reference.toLowerCase() === r.toLowerCase() && (!isEdit || a.id !== editAdvance.id));
+    if (!exists(base)) return base;
+    let n = 2;
+    while (exists(`${base}-${n}`)) n++;
+    return `${base}-${n}`;
+  };
+  const defaultRef = isEdit ? editAdvance.reference : _suggestAdvRef(todayISO());
   const clientNames = [...new Set(state.clients.filter((c) => c.status !== 'archive').map((c) => c.name))];
   const locNames = [...new Set(state.locations.map((l) => l.name))];
   let advAttachments = isEdit
@@ -1104,6 +1114,15 @@ function openAdvanceModal(editAdvance = null) {
       const cObj = state.clients.find((c) => c.name === advCliEl.value);
       const locEl = document.getElementById('adv-location');
       if (cObj && cObj.city && locEl && !locEl.value.trim()) locEl.value = cObj.city;
+    });
+  }
+  const advRefInput = document.getElementById('adv-ref');
+  const advDateInput = document.getElementById('adv-date');
+  if (!isEdit && advRefInput && advDateInput) {
+    let refTouched = false;
+    advRefInput.addEventListener('input', () => { refTouched = advRefInput.value.trim() !== _suggestAdvRef(advDateInput.value); });
+    advDateInput.addEventListener('change', () => {
+      if (!refTouched) advRefInput.value = _suggestAdvRef(advDateInput.value);
     });
   }
   document.getElementById('adv-cancel').onclick = closeModal;

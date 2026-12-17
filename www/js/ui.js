@@ -1,4 +1,4 @@
-/* BM-SPEND v5.1 — Module: ui.js (Graphiques SVG, pages, câblage événements, verrouillage PIN & initialisation) */
+/* BM-SPEND v5.2 — Module: ui.js (Graphiques SVG, pages, câblage événements, verrouillage PIN & initialisation) */
 /* =========================================================================
    15. SVG CHARTS (Section 14.3 — Zero external dependencies, real data)
    ========================================================================= */
@@ -87,125 +87,122 @@ function renderHeader() {
 }
 
 function renderHome() {
-  const g = FinanceEngine.computeGlobalSummary(state);
-  const activeAdvs = state.advances.filter((a) => a.status !== 'regularisee' && a.status !== 'archivee');
-  const recentExps = state.expenses.slice(0, 2);
-  const balClass = g.activeBalanceCents > 0 ? 'balance-pos' : g.activeBalanceCents < 0 ? 'balance-neg' : 'balance-zero';
-  const spentPct = g.activeReceivedCents > 0 ? Math.min(100, Math.round((g.activeExpensesCents / g.activeReceivedCents) * 100)) : 0;
+  const activeAdvs = state.advances.filter((a) => a.status === 'en_cours');
+  if (typeof state.homeCardIdx !== 'number' || state.homeCardIdx >= activeAdvs.length) state.homeCardIdx = 0;
+  if (state.homeCardIdx < 0) state.homeCardIdx = 0;
+  const mainAdv = activeAdvs[state.homeCardIdx] || null;
+  const globalSum = FinanceEngine.computeGlobalSummary(state);
+  const recentExps = (mainAdv ? state.expenses.filter((e) => e.advanceId === mainAdv.id) : state.expenses).slice(0, 4);
+
+  const chipSvg = `<svg class="bm-chip-svg" viewBox="0 0 40 28" fill="none">
+    <defs><linearGradient id="bmChipG" x1="0" y1="0" x2="40" y2="28" gradientUnits="userSpaceOnUse"><stop stop-color="#D7DCE5"/><stop offset="1" stop-color="#8B95A5"/></linearGradient></defs>
+    <rect x="0.5" y="0.5" width="39" height="27" rx="5.5" fill="url(#bmChipG)" stroke="rgba(255,255,255,0.35)"/>
+    <path d="M13 0.5V27.5M27 0.5V27.5M0.5 10H13M0.5 18H13M27 10H39.5M27 18H39.5M13 14H27" stroke="rgba(15,23,42,0.35)" stroke-width="1"/>
+  </svg>`;
+
+  const cardsHtml = activeAdvs.map((adv, idx) => {
+    const s = FinanceEngine.computeAdvanceSummary(adv.id, state);
+    if (!s) return '';
+    const advExps = state.expenses.filter((e) => e.advanceId === adv.id);
+    const expCount = advExps.length;
+    const missing = advExps.filter((e) => e.docStatus === 'a_justifier').length;
+    const isOver = s.balanceCents < 0;
+    const isReady = expCount > 0 && s.balanceCents === 0 && missing === 0;
+    const cls = isOver ? 'is-over' : (isReady ? 'is-ready' : (idx === 1 ? 'is-purple' : ''));
+    const pillBg = isOver
+      ? 'rgba(248,113,113,0.18)'
+      : expCount === 0
+        ? 'rgba(255,255,255,0.08)'
+        : (missing === 0 ? 'rgba(34,197,94,0.16)' : 'rgba(245,158,11,0.16)');
+    const pillColor = isOver
+      ? '#FCA5A5'
+      : expCount === 0
+        ? '#CBD5E1'
+        : (missing === 0 ? '#4ADE80' : '#FBBF24');
+    const pillTxt = isOver
+      ? `⚠ Dépassement : ${formatMAD(Math.abs(s.balanceCents))}`
+      : expCount === 0
+        ? 'Aucune dépense'
+        : isReady
+          ? '✓ Prête à solder'
+          : (missing === 0 ? '✓ Tous les tickets prêts' : `${missing} ticket(s) manquant(s)`);
+
+    return `
+      <div class="bm-bank-card ${cls}" data-open-adv="${esc(adv.id)}" data-card-idx="${idx}">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
+          <span class="small muted" style="letter-spacing:0.6px;font-weight:700;font-size:11px;">AVANCE EN COURS</span>
+          <span class="small" style="font-weight:700;color:#E2E8F0;font-size:12px;">N° ${esc(adv.reference)}</span>
+        </div>
+        <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px;">
+          ${chipSvg}
+          <span class="muted" style="font-size:14px;opacity:0.7;">)))</span>
+        </div>
+        <div class="small muted" style="font-size:11.5px;">Solde disponible • Reçue le ${formatDateFR(adv.date)}</div>
+        <div class="tabular" style="font-size:26px;font-weight:800;margin:2px 0 3px;letter-spacing:-0.4px;color:${isOver ? '#FCA5A5' : '#FFFFFF'};">${formatMAD(s.balanceCents)}</div>
+        <div class="small muted tabular" style="margin-bottom:9px;font-size:12px;">Avance reçue : <strong style="color:#E2E8F0;">${formatMAD(s.totalReceivedCents)}</strong></div>
+        <div style="display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;font-size:11.5px;font-weight:650;background:${pillBg};color:${pillColor};">
+          ${pillTxt}
+        </div>
+      </div>
+    `;
+  }).join('');
 
   return `
     ${renderHeader()}
-    <div class="status-pill-local">${icon('ShieldCheck', 15)} Données enregistrées localement</div>
-
-    <div class="card">
-      <div class="small muted">Solde total disponible</div>
-      <div class="balance-hero tabular ${balClass}" style="margin:6px 0 2px;">${formatMAD(g.activeBalanceCents, false)}</div>
-      <div class="small muted" style="font-weight:600;margin-bottom:8px;">MAD</div>
-      ${g.activeBalanceCents < 0 ? `<div class="badge badge-error" style="margin-bottom:8px;">${icon('TriangleAlert', 13)} Dépassement à régulariser : ${formatMAD(Math.abs(g.activeBalanceCents))}</div>` : ''}
-      <div class="progress-track"><div class="progress-fill ${g.activeBalanceCents < 0 ? 'fill-err' : 'fill-accent'}" style="width:${spentPct}%;"></div></div>
-      <div class="grid-2" style="margin-top:12px;">
-        <div><div class="small muted">Avances reçues</div><div class="amount-sec tabular">${formatMAD(g.activeReceivedCents)}</div></div>
-        <div><div class="small muted">Total dépensé</div><div class="amount-sec tabular">${formatMAD(g.activeExpensesCents)}</div></div>
+    ${activeAdvs.length > 0 ? `
+      <div class="bm-card-track" id="bm-card-track">
+        ${cardsHtml}
       </div>
-    </div>
+      ${activeAdvs.length > 1 ? `
+        <div class="bm-carousel-dots" id="bm-car-dots">
+          ${activeAdvs.map((_, idx) => `<span class="bm-dot ${idx === state.homeCardIdx ? 'active' : ''}" data-car-dot="${idx}"></span>`).join('')}
+        </div>
+      ` : ''}
+    ` : `
+      <div class="card" style="text-align:center;border:1px dashed rgba(255,255,255,0.16) !important;margin-bottom:12px;">
+        <div class="small muted" style="margin-bottom:10px;">Ajoute une avance pour suivre tes dépenses, scanner les tickets et générer tes relevés PDF.</div>
+        <button type="button" class="btn btn-primary" id="home-new-adv-btn">${icon('Plus', 16)} Nouvelle avance</button>
+      </div>
+    `}
 
-    <div class="grid-2" style="margin-bottom:10px;">
-      <button type="button" class="kpi-card kpi-compact" id="kpi-active-adv">
-        <span class="kpi-compact-left">
-          <span class="cat-icon" style="display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;width:26px;height:26px;border-radius:7px;background:var(--accent-soft);color:var(--accent);">${icon('Wallet', 14)}</span>
-          <span class="kpi-label">Avances actives</span>
-        </span>
-        <span class="kpi-val tabular">${g.activeCount}</span>
+    <div class="bm-tile-grid">
+      <button type="button" class="bm-action-tile" id="home-quick-exp">
+        <span class="bm-tile-ico" style="background:rgba(94,114,235,0.18);color:#6C8CFF;">${icon('Plus', 19)}</span>
+        <span>Nouvelle dépense</span>
       </button>
-      <button type="button" class="kpi-card kpi-compact" id="kpi-missing">
-        <span class="kpi-compact-left">
-          <span class="cat-icon" style="display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;width:26px;height:26px;border-radius:7px;background:var(--warning-soft);color:var(--warning);">${icon('ReceiptText', 14)}</span>
-          <span class="kpi-label">À justifier</span>
-        </span>
-        <span class="kpi-val tabular">${g.missingDocsCount}</span>
+      <button type="button" class="bm-action-tile" id="home-quick-scan">
+        <span class="bm-tile-ico" style="background:rgba(56,189,248,0.16);color:#38BDF8;">${icon('Camera', 19)}</span>
+        <span>Scanner un ticket</span>
       </button>
     </div>
 
-    ${(() => {
-      const p = FinanceEngine.computePersonalPool(state);
-      const owedCents = p.remainingOwedCents || 0;
-      const owedCol = owedCents > 0 ? 'var(--warning)' : (owedCents < 0 ? 'var(--error)' : 'var(--accent)');
-      const owedBg = owedCents > 0 ? 'var(--warning-soft)' : 'var(--accent-soft)';
-      const toReturnCents = state.advances
-        .filter((a) => a.status !== 'regularisee' && a.status !== 'archivee')
-        .reduce((sum, a) => {
-          const s = FinanceEngine.computeAdvanceSummary(a.id, state);
-          return sum + (s && s.balanceCents > 0 ? s.balanceCents : 0);
-        }, 0);
-      const retCol = toReturnCents > 0 ? 'var(--warning)' : 'var(--accent)';
-      const retBg = toReturnCents > 0 ? 'var(--warning-soft)' : 'var(--accent-soft)';
-      return `
-        <div class="grid-2" style="margin-bottom:14px;">
-          <button type="button" class="kpi-card" id="home-open-receivables">
-            <span class="cat-icon" style="display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;width:28px;height:28px;border-radius:8px;background:${owedBg};color:${owedCol};">${icon('Wallet', 15)}</span>
-            <div class="kpi-val tabular" style="font-size:16px;color:${owedCol};">${formatMAD(owedCents)}</div>
-            <div class="kpi-label">À récupérer de la société</div>
-          </button>
-          <button type="button" class="kpi-card" id="home-open-return">
-            <span class="cat-icon" style="display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;width:28px;height:28px;border-radius:8px;background:${retBg};color:${retCol};">${icon('ArrowLeftRight', 15)}</span>
-            <div class="kpi-val tabular" style="font-size:16px;color:${retCol};">${formatMAD(toReturnCents)}</div>
-            <div class="kpi-label">À restituer à la société</div>
-          </button>
-        </div>
-      `;
-    })()}
-
-    <div class="section-header" style="margin-top:4px;">
-      <h2 class="section-title">Avances en cours</h2>
-      <button class="link-btn" id="home-see-advs">Voir tout ${icon('ChevronRight', 15)}</button>
-    </div>
-    ${activeAdvs.length === 0 ? `
-      <div class="card card-compact" style="text-align:center;">
-        <div class="muted small" style="margin-bottom:10px;">Aucune avance en cours.</div>
-        <button class="btn btn-primary btn-sm" id="empty-new-adv">${icon('Plus', 16)} Créer une avance</button>
+    <div class="set-sec-label">Soldes (avances soldées)</div>
+    <div class="bm-soldes-card">
+      <div class="bm-soldes-cell" data-nav="receivables">
+        <div class="small muted">À restituer</div>
+        <div class="tabular" style="font-size:16px;font-weight:750;color:#60A5FA;margin-top:3px;">${formatMAD(globalSum.toReturnCents || 0)}</div>
       </div>
-    ` : activeAdvs.slice(0, 3).map((adv) => {
-      const s = FinanceEngine.computeAdvanceSummary(adv.id, state);
-      const pct = Math.min(100, Math.round(s.spentRatio * 100));
-      const barCls = s.balanceCents < 0 ? 'fill-err' : (s.totalReceivedCents > 0 && s.balanceCents / s.totalReceivedCents <= 0.2 ? 'fill-warn' : 'fill-teal');
-      return `
-        <div class="card card-compact" data-open-adv="${esc(adv.id)}" style="cursor:pointer;">
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
-            <strong>${esc(adv.reference)}</strong>
-            <strong class="tabular ${s.balanceCents < 0 ? 'balance-neg' : 'balance-pos'}">${formatMAD(s.balanceCents)}</strong>
+      <div class="bm-soldes-cell" data-nav="receivables">
+        <div class="small muted">À récupérer</div>
+        <div class="tabular" style="font-size:16px;font-weight:750;color:#F87171;margin-top:3px;">${formatMAD(globalSum.toRecoverCents || 0)}</div>
+      </div>
+    </div>
+
+    <div style="display:flex;align-items:center;justify-content:space-between;margin:14px 0 8px;">
+      <span class="set-sec-label" id="bm-recent-title" style="margin:0;">Dernières dépenses${mainAdv ? ` • N° ${esc(mainAdv.reference)}` : ''}</span>
+      ${mainAdv ? `<button type="button" class="link-btn small" id="bm-recent-open" data-open-adv="${esc(mainAdv.id)}">Ouvrir ›</button>` : ''}
+    </div>
+    <div class="card card-compact" id="bm-recent-exps">
+      ${recentExps.length === 0 ? '<div class="small muted" style="text-align:center;padding:6px 0;">Aucune dépense sur cette avance.</div>' : recentExps.map((e) => `
+        <div class="list-row" data-open-exp="${esc(e.id)}" style="cursor:pointer;">
+          <div style="min-width:0;">
+            <div style="font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(getCategory(e.categoryId).name)}${e.clientName ? ` · ${esc(e.clientName)}` : ''}</div>
+            <div class="small muted">${formatDateFR(e.date)}${e.btNumber ? ` · ${esc(e.btNumber)}` : ''}</div>
           </div>
-          <div class="small muted">${esc(adv.mission)} ${adv.clientName ? '• ' + esc(adv.clientName) : ''}</div>
-          <div class="progress-track"><div class="progress-fill ${barCls}" style="width:${pct}%;"></div></div>
+          <div class="tabular" style="font-weight:700;">${formatMAD(e.amountCents)}</div>
         </div>
-      `;
-    }).join('')}
-
-    <div class="section-header">
-      <h2 class="section-title">Activité récente</h2>
-      <button class="link-btn" id="home-see-ledger">Voir tout ${icon('ChevronRight', 15)}</button>
+      `).join('')}
     </div>
-    <div class="card card-compact">
-      ${recentExps.length === 0 ? `<div class="small muted" style="text-align:center;padding:8px 0;">Aucune dépense enregistrée.</div>` : recentExps.map((e) => {
-        const cat = getCategory(e.categoryId);
-        return `
-          <div class="list-row" data-open-exp="${esc(e.id)}" style="cursor:pointer;">
-            <div style="display:flex;align-items:center;gap:10px;min-width:0;">
-              <div class="row-icon">${icon(cat.icon || 'Ellipsis', 18)}</div>
-              <div style="min-width:0;">
-                <div style="font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(cat.name)}${e.notes ? ' — ' + esc(e.notes) : ''}</div>
-                <div class="small muted">${formatDateFR(e.date)} ${e.clientName ? '• ' + esc(e.clientName) : ''}</div>
-              </div>
-            </div>
-            <div style="text-align:right;flex-shrink:0;">
-              <div class="tabular" style="font-weight:700;">${formatMAD(e.amountCents)}</div>
-              <span class="badge ${e.docStatus === 'justifiee' ? 'badge-success' : (e.docStatus === 'a_justifier' ? 'badge-warning' : 'badge-muted')}">${DOC_STATUS_LABELS[e.docStatus] || 'Enregistrée'}</span>
-            </div>
-          </div>
-        `;
-      }).join('')}
-    </div>
-
-
   `;
 }
 
@@ -682,8 +679,9 @@ function renderSettings() {
   const sec = state.settings.security || {};
   const drive = getDriveConfig();
   const driveConfigured = isDriveConnected(drive);
-  const fullName = (prof.fullName || 'BOUCHICHI Mohamed').trim();
-  const role = (prof.role || 'Technicien électromécanicien').trim();
+  const fullName = (prof.fullName || '').trim();
+  const role = (prof.role || '').trim();
+  const profSub = fullName ? (role ? `${fullName} • ${role}` : fullName) : 'Nom, fonction, logo et signature PDF';
   const themeLbl = pref.theme === 'light' ? 'Clair' : pref.theme === 'auto' ? 'Auto' : 'Sombre';
   const driveBadge = !driveConfigured
     ? '<span class="set-badge set-b-muted">Non connecté</span>'
@@ -720,7 +718,7 @@ function renderSettings() {
         <span class="set-ico set-ico-am">${icon('User', 18)}</span>
         <span class="set-row-text">
           <span class="set-row-title" style="display:block;">Profil technicien</span>
-          <span class="set-row-sub" style="display:block;">${esc(fullName)} • ${esc(role)}</span>
+          <span class="set-row-sub" style="display:block;">${esc(profSub)}</span>
         </span>
         ${icon('ChevronRight', 16, 'muted')}
       </button>
@@ -1014,7 +1012,7 @@ function bindEvents() {
     b.onclick = () => navigate(b.getAttribute('data-nav'));
   });
   const addBtn = document.getElementById('nav-add-expense');
-  if (addBtn) addBtn.onclick = () => openExpenseModal();
+  // Quick-add sheet wired below in bindEvents
 
   // Header
   const bell = document.getElementById('hdr-bell-btn');
@@ -1036,6 +1034,100 @@ function bindEvents() {
   // Home bindings
   const bindClick = (id, fn) => { const el = document.getElementById(id); if (el) el.onclick = fn; };
   bindClick('kpi-active-adv', () => navigate('advances', { filter: 'en_cours' }));
+  const getDisplayedHomeAdv = () => {
+    const activeAdvs = state.advances.filter((a) => a.status === 'en_cours');
+    if (activeAdvs.length === 0) return null;
+    const clamped = Math.max(0, Math.min(Number(state.homeCardIdx) || 0, activeAdvs.length - 1));
+    return activeAdvs[clamped];
+  };
+  const fabAddBtn = document.getElementById('nav-add-expense');
+  if (fabAddBtn) {
+    fabAddBtn.setAttribute('aria-label', 'Ajouter');
+    fabAddBtn.onclick = () => {
+      const activeAdvs = state.advances.filter((a) => a.status === 'en_cours');
+      const clamped = Math.max(0, Math.min(Number(state.homeCardIdx) || 0, activeAdvs.length - 1));
+      const currentAdv = state.route === 'home' ? activeAdvs[clamped] : null;
+      showModal('Ajouter', `
+        <div style="display:flex;flex-direction:column;gap:12px;">
+          <button type="button" class="set-row" id="qa-new-adv" style="width:100%;text-align:left;background:var(--bg-elevated);border:1px solid var(--border);border-radius:20px;padding:14px 16px;">
+            <span class="set-ico" style="background:rgba(94,114,235,0.18);color:#6C8CFF;border-radius:12px;">${icon('Plus', 20)}</span>
+            <span class="set-txt"><span class="set-title" style="font-size:15px;font-weight:700;">Nouvelle avance</span></span>
+          </button>
+          <div style="background:var(--bg-elevated);border:1px solid var(--border);border-radius:20px;overflow:hidden;">
+            <button type="button" class="set-row" id="qa-new-exp" style="width:100%;text-align:left;padding:14px 16px;">
+              <span class="set-ico" style="background:rgba(94,114,235,0.18);color:#6C8CFF;border-radius:12px;">${icon('Wallet', 19)}</span>
+              <span class="set-txt"><span class="set-title" style="font-size:15px;font-weight:700;">Nouvelle dépense</span></span>
+            </button>
+            <div style="height:1px;background:var(--border);margin:0 16px;"></div>
+            <button type="button" class="set-row" id="qa-scan-exp" style="width:100%;text-align:left;padding:14px 16px;">
+              <span class="set-ico" style="background:rgba(56,189,248,0.16);color:#38BDF8;border-radius:12px;">${icon('Camera', 19)}</span>
+              <span class="set-txt"><span class="set-title" style="font-size:15px;font-weight:700;">Scanner un ticket</span></span>
+            </button>
+          </div>
+        </div>
+      `);
+      bindClick('qa-new-adv', () => { closeModal(); openAdvanceModal(); });
+      bindClick('qa-new-exp', () => { closeModal(); openExpenseModal(currentAdv ? { advanceId: currentAdv.id } : {}); });
+      bindClick('qa-scan-exp', () => { closeModal(); openExpenseModal(currentAdv ? { advanceId: currentAdv.id } : {}); });
+    };
+  }
+  bindClick('home-quick-exp', () => {
+    const adv = getDisplayedHomeAdv();
+    openExpenseModal(adv ? { advanceId: adv.id } : {});
+  });
+  bindClick('home-quick-scan', () => {
+    const adv = getDisplayedHomeAdv();
+    openExpenseModal(adv ? { advanceId: adv.id } : {});
+  });
+  bindClick('home-new-adv-btn', () => openAdvanceModal());
+  const track = document.getElementById('bm-card-track');
+  if (track) {
+    // Keep current card scrolled when re-rendering
+    if (state.homeCardIdx > 0) {
+      requestAnimationFrame(() => { track.scrollTo({ left: state.homeCardIdx * track.clientWidth, behavior: 'instant' }); });
+    }
+    let scrollTimer = null;
+    track.addEventListener('touchstart', (e) => e.stopPropagation(), { passive: true });
+    track.addEventListener('touchmove', (e) => e.stopPropagation(), { passive: true });
+    track.addEventListener('touchend', (e) => e.stopPropagation(), { passive: true });
+    track.addEventListener('scroll', () => {
+      clearTimeout(scrollTimer);
+      scrollTimer = setTimeout(() => {
+        const w = track.clientWidth || 1;
+        const idx = Math.round(track.scrollLeft / w);
+        const activeAdvs = state.advances.filter((a) => a.status === 'en_cours');
+        const clamped = Math.max(0, Math.min(idx, activeAdvs.length - 1));
+        if (clamped !== state.homeCardIdx) {
+          state.homeCardIdx = clamped;
+          document.querySelectorAll('[data-car-dot]').forEach((d, i) => d.classList.toggle('active', i === clamped));
+          const adv = activeAdvs[clamped];
+          const recTitle = document.getElementById('bm-recent-title');
+          if (recTitle && adv) recTitle.textContent = `Dernières dépenses • N° ${adv.reference}`;
+          const recOpen = document.getElementById('bm-recent-open');
+          if (recOpen && adv) recOpen.setAttribute('data-open-adv', adv.id);
+          const recBox = document.getElementById('bm-recent-exps');
+          if (adv && recBox) {
+            const list = state.expenses.filter((e) => e.advanceId === adv.id).slice(0, 4);
+            recBox.innerHTML = list.length === 0
+              ? '<div class="small muted" style="text-align:center;padding:6px 0;">Aucune dépense sur cette avance.</div>'
+              : list.map((e) => `<div class="list-row" data-open-exp="${esc(e.id)}" style="cursor:pointer;"><div style="min-width:0;"><div style="font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(getCategory(e.categoryId).name)}${e.clientName ? ` · ${esc(e.clientName)}` : ''}</div><div class="small muted">${formatDateFR(e.date)}${e.btNumber ? ` · ${esc(e.btNumber)}` : ''}</div></div><div class="tabular" style="font-weight:700;">${formatMAD(e.amountCents)}</div></div>`).join('');
+            recBox.querySelectorAll('[data-open-exp]').forEach((row) => {
+              row.onclick = () => {
+                const exp = state.expenses.find((x) => x.id === row.getAttribute('data-open-exp'));
+                if (exp) openExpenseModal({ expense: exp });
+              };
+            });
+          }
+        }
+      }, 60);
+    }, { passive: true });
+    document.querySelectorAll('[data-car-dot]').forEach((d) => {
+      d.onclick = () => {
+        const i = Number(d.getAttribute('data-car-dot')) || 0;
+        track.scrollTo({ left: i * track.clientWidth, behavior: 'smooth' });
+      };
+    });
+  }
   bindClick('kpi-missing', () => navigate('receipts', { filter: 'a_justifier' }));
   bindClick('qa-missing', () => navigate('receipts', { filter: 'a_justifier' }));
   bindClick('home-see-advs', () => navigate('advances'));

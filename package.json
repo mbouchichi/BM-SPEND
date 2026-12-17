@@ -1,6 +1,6 @@
 {
   "name": "bm-spend",
-  "version": "5.1",
+  "version": "5.2",
   "description": "BM-SPEND — Gestion des avances et dépenses professionnelles (Android native Capacitor 6)",
   "private": true,
   "scripts": {
