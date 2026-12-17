@@ -1,4 +1,4 @@
-name: Build BM-SPEND Android APK (v5.3)
+name: Build BM-SPEND Android APK (v5.3.1)
 
 on:
   push:
@@ -61,10 +61,10 @@ jobs:
             sed -i 's|<application|<uses-permission android:name="android.permission.USE_BIOMETRIC" />\n    <application|' "$MANIFEST"
           fi
 
-      - name: Configurer versionCode (auto) et versionName 5.3
+      - name: Configurer versionCode (auto) et versionName 5.3.1
         run: |
           sed -i "s/versionCode [0-9]\+/versionCode ${{ github.run_number }}/" android/app/build.gradle
-          sed -i 's/versionName ".*"/versionName "5.3"/' android/app/build.gradle
+          sed -i 's/versionName ".*"/versionName "5.3.1"/' android/app/build.gradle
 
       - name: Ajouter la dépendance native Google ML Kit Text Recognition
         run: |
@@ -177,10 +177,10 @@ jobs:
             ./gradlew assembleDebug --no-daemon
           fi
 
-      - name: Publier l'APK BM-SPEND v5.3
+      - name: Publier l'APK BM-SPEND v5.3.1
         uses: actions/upload-artifact@v4
         with:
-          name: BM-SPEND-Android-v5.3-APK
+          name: BM-SPEND-Android-v5.3.1-APK
           path: |
             android/app/build/outputs/apk/release/app-release.apk
             android/app/build/outputs/apk/debug/app-debug.apk
