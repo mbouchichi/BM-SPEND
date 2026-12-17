@@ -1,4 +1,4 @@
-/* BM-SPEND v5.3 — Module: ocr.js (Modales, recadrage/compression image, OCR local (fra.traineddata.gz) & formulaires) */
+/* BM-SPEND v5.3.1 — Module: ocr.js (Modales, recadrage/compression image, OCR local (fra.traineddata.gz) & formulaires) */
 /* =========================================================================
    9. MODALS & INTERACTIVE FLOWS
    ========================================================================= */
@@ -987,70 +987,144 @@ function openAdvanceModal(editAdvance = null) {
     ? state.attachments.filter((a) => a.advanceId === editAdvance.id && !a.expenseId).map((a) => ({ ...a }))
     : [];
 
+  const advInitCli = isEdit ? (editAdvance.clientName || '') : '';
+  const advCliOpts = [{ value: '', label: 'Aucun client' }, ...clientNames.map((n) => ({ value: n, label: n }))];
+  const advInitMode = isEdit ? (editAdvance.receptionMode || 'Espèces') : 'Espèces';
+  const advModeOpts = ['Espèces', 'Virement', 'Chèque', 'Carte professionnelle', 'Autre'].map((m) => ({ value: m, label: m }));
+  const advChev = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m6 9 6 6 6-6"/></svg>';
+
   showModal(isEdit ? `Modifier ${editAdvance.reference}` : 'Nouvelle avance', `
     <form id="adv-form">
-      <div class="upload-dropzone" style="padding:14px;">
-        <input type="file" accept="image/*" capture="environment" id="adv-cam-top" class="file-overlay-input" aria-label="Photographier le bon d'avance" />
-        <span style="color:var(--accent);">${icon('Camera', 24)}</span>
-        <strong style="font-size:14px;">Photographier le bon d’avance</strong>
-        <span class="small muted">Facultatif — Caméra ou galerie</span>
-      </div>
-      <div class="grid-2" style="margin-bottom:10px;">
-        <div class="btn btn-secondary btn-sm file-overlay-btn">
-          <input type="file" accept="image/*" multiple id="adv-gal-input" class="file-overlay-input" aria-label="Choisir une photo dans la galerie" />
-          ${icon('Images', 16)} Photo
+      <div class="nd-hero-row">
+        <div class="nd-amt-wrap">
+          <div class="nd-amt-label">Montant reçu (MAD)</div>
+          <input class="nd-amt-input tabular" inputmode="decimal" id="adv-amount" placeholder="0,00" value="${isEdit ? fromCents(editAdvance.initialAmountCents) : ''}" required />
         </div>
-        <div class="btn btn-secondary btn-sm file-overlay-btn">
-          <input type="file" accept=".pdf,.png,.jpg,.jpeg,.webp,application/pdf" multiple id="adv-file-input" class="file-overlay-input" aria-label="Choisir un fichier" />
-          ${icon('FolderOpen', 16)} Fichier
+        <div class="nd-scan-chip ${advAttachments.length > 0 ? 'has-file' : ''}" id="adv-scan-chip">
+          <input type="file" accept="image/*" capture="environment" id="adv-cam-top" class="file-overlay-input" aria-label="Photographier le bon d'avance" />
+          ${icon('Camera', 20)}
+          <span id="adv-scan-lbl">${advAttachments.length > 0 ? 'Bon ✓' : 'Bon photo'}</span>
         </div>
       </div>
-      <div id="adv-ocr-bar" style="display:none;margin-bottom:10px;">
-        <button type="button" class="btn btn-secondary btn-sm btn-block" id="adv-ocr-btn">${icon('Sparkles', 16)} Lire le bon automatiquement (OCR)</button>
-      </div>
-      <div class="thumb-grid" id="adv-thumbs" style="margin-bottom:12px;"></div>
 
-      <div class="grid-2">
-        <div class="field">
-          <label>Référence *</label>
-          <input class="input" id="adv-ref" placeholder="N° du bon d’avance" value="${esc(defaultRef)}" required />
+      <div class="nd-sub-links">
+        <span>Bon d’avance facultatif</span>
+        <span class="nd-file-links">
+          <span class="nd-file-link"><input type="file" accept="image/*" multiple id="adv-gal-input" class="file-overlay-input" aria-label="Photo" />Photo</span>
+          <span class="nd-file-link"><input type="file" accept=".pdf,.png,.jpg,.jpeg,.webp,application/pdf" multiple id="adv-file-input" class="file-overlay-input" aria-label="Fichier" />PDF / Fichier</span>
+        </span>
+      </div>
+      <div id="adv-ocr-bar" style="display:none;margin-bottom:8px;">
+        <button type="button" class="btn btn-secondary btn-sm btn-block" id="adv-ocr-btn">${icon('Sparkles', 15)} Lire le bon automatiquement</button>
+      </div>
+      <div class="thumb-grid" id="adv-thumbs" style="margin-bottom:${advAttachments.length > 0 ? '8px' : '0'};"></div>
+
+      <div class="nd-grid2">
+        <div class="nd-field">
+          <label style="display:flex;justify-content:space-between;align-items:center;"><span>Référence *</span>${!isEdit ? '<span class="nd-ref-badge">Auto unique</span>' : ''}</label>
+          <input class="nd-in" id="adv-ref" placeholder="JJMMAA" value="${esc(defaultRef)}" required />
         </div>
-        <div class="field">
+        <div class="nd-field">
           <label>Date de réception *</label>
           ${renderCustomDateInput('adv-date', isEdit ? editAdvance.date : todayISO())}
         </div>
       </div>
-      <div class="field">
-        <label>Montant initial reçu (MAD) *</label>
-        <input class="input amount-input-hero tabular" inputmode="decimal" id="adv-amount" placeholder="0,00" value="${isEdit ? fromCents(editAdvance.initialAmountCents) : ''}" required />
-      </div>
-      <div class="field">
-        <label>Mission / Intitulé (facultatif)</label>
-        <input class="input" id="adv-mission" placeholder="Ex : Maintenance ligne A — Taroudant" value="${esc(isEdit ? editAdvance.mission : '')}" />
-      </div>
-      <div class="grid-2">
-        <div class="field">
+
+      <div class="nd-grid2">
+        <div class="nd-field" data-nd-adv-dd="adv-client">
           <label>Client</label>
-          ${renderCustomSelect('adv-client', buildClientSelectOptions(clientNames, isEdit ? editAdvance.clientName : ''), isEdit ? editAdvance.clientName : '')}
+          <input type="hidden" id="adv-client" value="${esc(advInitCli)}" />
+          <button type="button" class="nd-dd-trigger"><span class="nd-val">${esc(advInitCli || 'Aucun client')}</span>${advChev}</button>
+          <div class="nd-dd-menu">
+            ${advCliOpts.map((o) => `<button type="button" class="nd-dd-opt ${o.value === advInitCli ? 'selected' : ''}" data-dd-val="${esc(o.value)}"><span>${esc(o.label)}</span><span class="nd-chk">${o.value === advInitCli ? '✓' : ''}</span></button>`).join('')}
+          </div>
         </div>
-        <div class="field">
+        <div class="nd-field">
           <label>Lieu</label>
-          <input class="input" id="adv-location" placeholder="Ville / Site" value="${esc(isEdit ? editAdvance.location : '')}" />
+          <input class="nd-in" id="adv-location" placeholder="Ville / Site" value="${esc(isEdit ? editAdvance.location : '')}" />
         </div>
       </div>
-      <div class="field">
-        <label>Mode de réception</label>
-        ${renderCustomSelect('adv-mode', ['Espèces', 'Virement', 'Chèque', 'Carte professionnelle', 'Autre'].map((m) => ({ value: m, label: m })), isEdit ? editAdvance.receptionMode : 'Espèces')}
+
+      <button type="button" class="nd-more-toggle" id="adv-more-toggle">
+        <span>Mission, mode de réception &amp; notes</span>
+        <span id="adv-more-lbl">${isEdit ? 'Masquer ▲' : 'Plus d’options ▼'}</span>
+      </button>
+      <div class="nd-more-box ${isEdit ? 'open' : ''}" id="adv-more-box">
+        <div class="nd-grid2">
+          <div class="nd-field">
+            <label>Mission / Intitulé</label>
+            <input class="nd-in" id="adv-mission" placeholder="Ex : Maintenance ligne A" value="${esc(isEdit ? editAdvance.mission : '')}" />
+          </div>
+          <div class="nd-field" data-nd-adv-dd="adv-mode">
+            <label>Réception</label>
+            <input type="hidden" id="adv-mode" value="${esc(advInitMode)}" />
+            <button type="button" class="nd-dd-trigger"><span class="nd-val">${esc(advInitMode)}</span>${advChev}</button>
+            <div class="nd-dd-menu">
+              ${advModeOpts.map((o) => `<button type="button" class="nd-dd-opt ${o.value === advInitMode ? 'selected' : ''}" data-dd-val="${esc(o.value)}"><span>${esc(o.label)}</span><span class="nd-chk">${o.value === advInitMode ? '✓' : ''}</span></button>`).join('')}
+            </div>
+          </div>
+        </div>
+        <div class="nd-field">
+          <label>Observations</label>
+          <input class="nd-in" id="adv-notes" placeholder="Remarques éventuelles..." value="${esc(isEdit ? editAdvance.notes : '')}" />
+        </div>
       </div>
-      <div class="field">
-        <label>Observations</label>
-        <textarea class="textarea" id="adv-notes" placeholder="Remarques éventuelles...">${esc(isEdit ? editAdvance.notes : '')}</textarea>
-      </div>
-              </form>
+    </form>
   `, `
     <button class="btn btn-secondary" style="flex:1" id="adv-cancel">Annuler</button>
-    <button class="btn btn-primary" style="flex:2" id="adv-save">${isEdit ? 'Enregistrer' : 'Créer l’avance'}</button>
+    <button class="btn btn-primary" style="flex:1.65" id="adv-save">${isEdit ? 'Enregistrer' : 'Créer l’avance'}</button>
   `);
+
+  // Wire custom auto-flipping dropdowns for Nouvelle avance
+  document.querySelectorAll('[data-nd-adv-dd]').forEach((field) => {
+    const hid = document.getElementById(field.getAttribute('data-nd-adv-dd'));
+    const trig = field.querySelector('.nd-dd-trigger');
+    const valEl = trig.querySelector('.nd-val');
+    const optsEls = field.querySelectorAll('.nd-dd-opt');
+    trig.onclick = (e) => {
+      e.stopPropagation();
+      const wasOpen = field.classList.contains('nd-dd-open');
+      document.querySelectorAll('[data-nd-adv-dd].nd-dd-open').forEach((f) => f.classList.remove('nd-dd-open'));
+      if (!wasOpen) {
+        const sheet = field.closest('.modal-sheet') || document.body;
+        const fRect = field.getBoundingClientRect();
+        const sRect = sheet.getBoundingClientRect();
+        const spaceBelow = sRect.bottom - fRect.bottom - 16;
+        const spaceAbove = fRect.top - sRect.top - 16;
+        field.classList.toggle('nd-dd-up', spaceBelow < 185 && spaceAbove > spaceBelow);
+        field.classList.add('nd-dd-open');
+      }
+    };
+    optsEls.forEach((opt) => {
+      opt.onclick = (e) => {
+        e.stopPropagation();
+        optsEls.forEach((o) => { o.classList.remove('selected'); o.querySelector('.nd-chk').textContent = ''; });
+        opt.classList.add('selected');
+        opt.querySelector('.nd-chk').textContent = '✓';
+        const v = opt.getAttribute('data-dd-val');
+        const lbl = opt.querySelector('span').textContent;
+        if (hid) { hid.value = v; hid.dispatchEvent(new Event('change')); }
+        valEl.textContent = lbl;
+        field.classList.remove('nd-dd-open');
+      };
+    });
+  });
+  const advMoreToggle = document.getElementById('adv-more-toggle');
+  if (advMoreToggle) {
+    advMoreToggle.onclick = () => {
+      document.querySelectorAll('[data-nd-adv-dd].nd-dd-open').forEach((f) => f.classList.remove('nd-dd-open'));
+      const box = document.getElementById('adv-more-box');
+      const open = box.classList.toggle('open');
+      const lbl = document.getElementById('adv-more-lbl');
+      if (lbl) lbl.textContent = open ? 'Masquer ▲' : 'Plus d’options ▼';
+    };
+  }
+  const advModalSheet = document.querySelector('#modal-root .modal-sheet');
+  if (advModalSheet) {
+    advModalSheet.addEventListener('click', () => {
+      document.querySelectorAll('[data-nd-adv-dd].nd-dd-open').forEach((f) => f.classList.remove('nd-dd-open'));
+    });
+  }
 
   const mbAdv = document.querySelector('#modal-root .modal-body');
   if (mbAdv) mbAdv.scrollTop = 0;
@@ -1099,6 +1173,7 @@ function openAdvanceModal(editAdvance = null) {
     const wrap = document.getElementById('adv-thumbs');
     const ocrBar = document.getElementById('adv-ocr-bar');
     if (ocrBar) ocrBar.style.display = advAttachments.some((a) => a.mimeType !== 'application/pdf') ? 'block' : 'none';
+    const asc = document.getElementById('adv-scan-chip'); const asl = document.getElementById('adv-scan-lbl'); if (asc && asl) { asc.classList.toggle('has-file', advAttachments.length > 0); asl.textContent = advAttachments.length > 0 ? 'Bon ✓' : 'Bon photo'; }
     wrap.innerHTML = advAttachments.map((att, idx) => `
       <div class="thumb-item" data-adv-att="${idx}">
         ${att.mimeType === 'application/pdf' ? `<div style="text-align:center;font-size:11px;padding:4px;">${icon('ReceiptText', 22)}<div>PDF</div></div>` : `<img src="${esc(safeMediaSrc(att.dataUrl))}" alt="Bon d'avance" />`}
@@ -1318,7 +1393,7 @@ function openExpenseModal(opts = {}) {
 
     <div class="nd-cat-scroll" id="exp-cats-grid">
       ${orderedCats.map((c) => `
-        <button type="button" class="nd-cat-pill cat-btn ${c.id === selectedCatId ? 'active' : ''}" data-cat-id="${esc(c.id)}">
+        <button type="button" class="nd-cat-pill ${c.id === selectedCatId ? 'active' : ''}" data-cat-id="${esc(c.id)}">
           ${icon(c.icon || 'Ellipsis', 14)}
           <span>${esc(c.name)}</span>
         </button>
@@ -1533,7 +1608,7 @@ function openExpenseModal(opts = {}) {
   if (catSheetBtn) {
     catSheetBtn.onclick = () => openCategoryPickerSheet(selectedCatId, (catId) => {
       selectedCatId = catId;
-      document.getElementById('exp-cats-grid').querySelectorAll('.cat-btn').forEach((b) => {
+      document.getElementById('exp-cats-grid').querySelectorAll('.nd-cat-pill').forEach((b) => {
         b.classList.toggle('active', b.getAttribute('data-cat-id') === catId);
       });
     });
@@ -1541,7 +1616,7 @@ function openExpenseModal(opts = {}) {
   document.getElementById('exp-cats-grid').querySelectorAll('[data-cat-id]').forEach((btn) => {
     btn.onclick = () => {
       selectedCatId = btn.getAttribute('data-cat-id');
-      document.getElementById('exp-cats-grid').querySelectorAll('.cat-btn').forEach((b) => b.classList.remove('active'));
+      document.getElementById('exp-cats-grid').querySelectorAll('.nd-cat-pill').forEach((b) => b.classList.remove('active'));
       btn.classList.add('active');
       saveDraft();
     };
@@ -1655,7 +1730,7 @@ function openExpenseModal(opts = {}) {
             }
             if (k === 'categoryId') {
               selectedCatId = row.raw;
-              document.getElementById('exp-cats-grid').querySelectorAll('.cat-btn').forEach((b) => b.classList.toggle('active', b.getAttribute('data-cat-id') === selectedCatId));
+              document.getElementById('exp-cats-grid').querySelectorAll('.nd-cat-pill').forEach((b) => b.classList.toggle('active', b.getAttribute('data-cat-id') === selectedCatId));
             }
             if (k === 'location') document.getElementById('exp-location').value = row.raw;
           });

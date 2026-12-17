@@ -1064,105 +1064,132 @@
   :root[data-theme="light"] .bm-soldes-cell:first-child { border-right: 1px solid rgba(15, 23, 42, 0.08); }
 
 
-  /* === BM-SPEND v5.3 — Compact Nouvelle dépense & Custom Auto-Flip Dropdowns === */
+  /* === BM-SPEND v5.3.1 — Pixel-Faithful Compact Nouvelle dépense & Nouvelle avance === */
   .nd-hero-row {
-    display: flex; align-items: center; gap: 10px;
-    background: var(--bg-input); border: 1px solid var(--border);
-    border-radius: 18px; padding: 10px 12px; margin-bottom: 8px;
+    display: flex !important; align-items: center !important; gap: 10px !important;
+    background: var(--bg-input) !important; border: 1px solid var(--border) !important;
+    border-radius: 18px !important; padding: 10px 14px !important; margin-bottom: 10px !important;
   }
-  .nd-amt-wrap { flex: 1; min-width: 0; }
-  .nd-amt-label { font-size: 11px; color: var(--text-secondary); margin-bottom: 2px; }
+  .nd-amt-wrap { flex: 1 !important; min-width: 0 !important; }
+  .nd-amt-label { font-size: 11px !important; color: var(--text-secondary) !important; margin-bottom: 2px !important; font-weight: 500 !important; }
   .nd-amt-input {
-    width: 100%; border: none; background: transparent; color: var(--text-primary);
-    font-size: 27px; font-weight: 800; outline: none; font-variant-numeric: tabular-nums;
-    padding: 0;
+    width: 100% !important; border: none !important; background: transparent !important;
+    color: var(--text-primary) !important; font-size: 28px !important; font-weight: 800 !important;
+    outline: none !important; font-variant-numeric: tabular-nums !important;
+    line-height: 1.1 !important; padding: 0 !important; min-height: 0 !important; height: auto !important;
+    box-shadow: none !important;
   }
   .nd-scan-chip {
-    position: relative; overflow: hidden;
-    display: flex; flex-direction: column; align-items: center; justify-content: center;
-    gap: 3px; width: 66px; height: 58px; border-radius: 14px;
-    background: rgba(56, 189, 248, 0.14); border: 1px solid rgba(56, 189, 248, 0.35);
-    color: var(--accent); font-size: 10.5px; font-weight: 700; cursor: pointer; flex-shrink: 0;
+    position: relative !important; overflow: hidden !important;
+    display: flex !important; flex-direction: column !important; align-items: center !important; justify-content: center !important;
+    gap: 3px !important; width: 68px !important; height: 60px !important; border-radius: 14px !important;
+    background: rgba(56, 189, 248, 0.14) !important; border: 1px solid rgba(56, 189, 248, 0.35) !important;
+    color: var(--accent) !important; font-size: 10.5px !important; font-weight: 700 !important;
+    cursor: pointer !important; flex-shrink: 0 !important; padding: 0 !important;
   }
   .nd-scan-chip.has-file {
-    background: rgba(34, 197, 94, 0.14); border-color: rgba(34, 197, 94, 0.35); color: var(--success);
+    background: rgba(34, 197, 94, 0.14) !important; border-color: rgba(34, 197, 94, 0.35) !important; color: var(--success) !important;
   }
   .nd-sub-links {
-    display: flex; align-items: center; justify-content: space-between; gap: 8px;
-    font-size: 11.5px; color: var(--text-secondary); margin-bottom: 8px; padding: 0 2px;
+    display: flex !important; align-items: center !important; justify-content: space-between !important; gap: 8px !important;
+    font-size: 11.5px !important; color: var(--text-secondary) !important; margin-bottom: 11px !important; padding: 0 2px !important;
   }
-  .nd-sub-links label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; margin: 0; }
-  .nd-file-links { display: inline-flex; align-items: center; gap: 10px; }
+  .nd-sub-links label { display: inline-flex !important; align-items: center !important; gap: 6px !important; cursor: pointer !important; margin: 0 !important; font-size: 11.5px !important; }
+  .nd-file-links { display: inline-flex !important; align-items: center !important; gap: 12px !important; }
   .nd-file-link {
-    position: relative; overflow: hidden; display: inline-flex; align-items: center; gap: 4px;
-    color: var(--accent); font-weight: 600; cursor: pointer;
+    position: relative !important; overflow: hidden !important; display: inline-flex !important; align-items: center !important; gap: 4px !important;
+    color: var(--accent) !important; font-weight: 600 !important; font-size: 11.5px !important; cursor: pointer !important;
   }
   .nd-cat-scroll {
-    display: flex; gap: 7px; overflow-x: auto; scrollbar-width: none;
-    padding: 2px 1px 6px; margin-bottom: 8px;
+    display: flex !important; gap: 8px !important; overflow-x: auto !important; scrollbar-width: none !important;
+    padding: 1px 0 6px !important; margin-bottom: 10px !important;
   }
-  .nd-cat-scroll::-webkit-scrollbar { display: none; }
+  .nd-cat-scroll::-webkit-scrollbar { display: none !important; }
   .nd-cat-pill {
-    flex: 0 0 auto; display: inline-flex; align-items: center; gap: 6px;
-    padding: 8px 12px; border-radius: 999px; font-size: 12.5px; font-weight: 600;
-    background: var(--bg-elevated); border: 1px solid var(--border); color: var(--text-secondary);
-    cursor: pointer; white-space: nowrap; transition: all 140ms ease;
+    flex: 0 0 auto !important; display: inline-flex !important; flex-direction: row !important;
+    align-items: center !important; justify-content: center !important; gap: 6px !important;
+    height: 36px !important; min-height: 36px !important; max-height: 36px !important;
+    padding: 0 13px !important; border-radius: 999px !important;
+    font-size: 12.5px !important; font-weight: 600 !important; line-height: 1 !important;
+    background: var(--bg-elevated) !important; border: 1px solid var(--border) !important;
+    color: #CBD5E1 !important; cursor: pointer !important; white-space: nowrap !important;
+    transition: all 140ms ease !important; box-shadow: none !important; width: auto !important;
   }
+  :root[data-theme="light"] .nd-cat-pill { color: #475569 !important; }
+  .nd-cat-pill svg { width: 14px !important; height: 14px !important; flex-shrink: 0 !important; }
   .nd-cat-pill.active {
-    background: rgba(94, 114, 235, 0.22); border-color: var(--btn-primary); color: var(--text-primary);
+    background: rgba(94, 114, 235, 0.22) !important; border-color: var(--btn-primary) !important; color: #FFFFFF !important;
   }
-  .nd-grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 8px; }
+  :root[data-theme="light"] .nd-cat-pill.active {
+    background: rgba(79, 99, 223, 0.16) !important; color: #1E293B !important;
+  }
+  .nd-grid2 { display: grid !important; grid-template-columns: 1fr 1fr !important; gap: 8px !important; margin-bottom: 8px !important; }
   .nd-field {
-    position: relative; background: var(--bg-input); border: 1px solid var(--border);
-    border-radius: 14px; padding: 8px 11px;
+    position: relative !important; background: var(--bg-input) !important; border: 1px solid var(--border) !important;
+    border-radius: 14px !important; padding: 8px 12px !important; min-height: 54px !important;
+    display: flex !important; flex-direction: column !important; justify-content: center !important;
   }
-  .nd-field > label { display: block; font-size: 10.5px; color: var(--text-secondary); margin-bottom: 2px; }
+  .nd-field > label { display: block !important; font-size: 10.5px !important; color: var(--text-secondary) !important; margin-bottom: 3px !important; font-weight: 500 !important; }
   .nd-field input.nd-in {
-    width: 100%; border: none; background: transparent; color: var(--text-primary);
-    font-size: 13.5px; font-weight: 600; outline: none; padding: 0;
+    width: 100% !important; border: none !important; background: transparent !important;
+    color: var(--text-primary) !important; font-size: 13.5px !important; font-weight: 600 !important;
+    outline: none !important; padding: 0 !important; min-height: 0 !important; height: auto !important;
+    box-shadow: none !important;
   }
+  .nd-field .bm-date-wrap, .nd-field .bm-date-field { margin: 0 !important; padding: 0 !important; width: 100% !important; }
   .nd-field .bm-date-btn {
-    border: none !important; background: transparent !important; padding: 0 !important;
-    min-height: auto !important; height: auto !important; font-size: 13.5px !important; font-weight: 600 !important;
+    border: none !important; background: transparent !important; padding: 0 !important; margin: 0 !important;
+    min-height: 0 !important; height: auto !important; width: 100% !important;
+    font-size: 13.5px !important; font-weight: 600 !important; color: var(--text-primary) !important;
+    display: flex !important; align-items: center !important; justify-content: space-between !important;
+    box-shadow: none !important;
   }
+  .nd-field .bm-date-btn svg { width: 14px !important; height: 14px !important; opacity: 0.55 !important; color: var(--text-secondary) !important; }
+  .nd-ref-badge { font-size: 10px !important; color: var(--accent) !important; font-weight: 700 !important; }
   .nd-dd-trigger {
-    width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 6px;
-    background: transparent; border: none; padding: 0; color: var(--text-primary);
-    font-size: 13.5px; font-weight: 600; cursor: pointer; text-align: left;
+    width: 100% !important; display: flex !important; align-items: center !important; justify-content: space-between !important; gap: 6px !important;
+    background: transparent !important; border: none !important; padding: 0 !important; min-height: 0 !important;
+    color: var(--text-primary) !important; font-size: 13.5px !important; font-weight: 600 !important;
+    cursor: pointer !important; text-align: left !important; box-shadow: none !important;
   }
-  .nd-dd-trigger .nd-val { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-  .nd-dd-trigger svg { flex-shrink: 0; color: var(--text-secondary); transition: transform 160ms ease; }
-  .nd-field.nd-dd-open { border-color: var(--btn-primary); }
-  .nd-field.nd-dd-open .nd-dd-trigger svg { transform: rotate(180deg); color: var(--btn-primary); }
+  .nd-dd-trigger .nd-val { white-space: nowrap !important; overflow: hidden !important; text-overflow: ellipsis !important; min-width: 0 !important; }
+  .nd-dd-trigger svg { flex-shrink: 0 !important; color: var(--text-secondary) !important; transition: transform 160ms ease !important; }
+  .nd-field.nd-dd-open { border-color: rgba(94, 114, 235, 0.78) !important; z-index: 65 !important; }
+  .nd-field.nd-dd-open .nd-dd-trigger svg { transform: rotate(180deg) !important; color: var(--btn-primary) !important; }
   .nd-dd-menu {
     display: none; position: absolute; left: 0; right: 0; top: calc(100% + 5px);
-    background: var(--bg-elevated); border: 1px solid var(--border);
-    border-radius: 14px; padding: 5px; z-index: 60;
-    box-shadow: 0 14px 34px rgba(0, 0, 0, 0.55);
-    max-height: 180px; overflow-y: auto;
+    background: #23262D !important; border: 1px solid rgba(255, 255, 255, 0.14) !important;
+    border-radius: 14px !important; padding: 5px !important; z-index: 80 !important;
+    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.85) !important;
+    max-height: 185px !important; overflow-y: auto !important;
   }
   :root[data-theme="light"] .nd-dd-menu {
-    background: #FFFFFF; box-shadow: 0 12px 28px rgba(15, 23, 42, 0.16);
+    background: #FFFFFF !important; border-color: rgba(15, 23, 42, 0.14) !important;
+    box-shadow: 0 12px 28px rgba(15, 23, 42, 0.18) !important;
   }
-  .nd-field.nd-dd-open .nd-dd-menu { display: block; }
-  .nd-field.nd-dd-up .nd-dd-menu { top: auto; bottom: calc(100% + 5px); box-shadow: 0 -12px 30px rgba(0, 0, 0, 0.5); }
-  :root[data-theme="light"] .nd-field.nd-dd-up .nd-dd-menu { box-shadow: 0 -10px 26px rgba(15, 23, 42, 0.14); }
+  .nd-field.nd-dd-open .nd-dd-menu { display: block !important; }
+  .nd-field.nd-dd-up .nd-dd-menu { top: auto !important; bottom: calc(100% + 5px) !important; box-shadow: 0 -14px 36px rgba(0, 0, 0, 0.85) !important; }
+  :root[data-theme="light"] .nd-field.nd-dd-up .nd-dd-menu { box-shadow: 0 -10px 26px rgba(15, 23, 42, 0.16) !important; }
   .nd-dd-opt {
-    width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 6px;
-    padding: 9px 10px; border-radius: 10px; border: none; background: transparent;
-    color: var(--text-primary); font-size: 13px; font-weight: 600; cursor: pointer; text-align: left;
+    width: 100% !important; display: flex !important; align-items: center !important; justify-content: space-between !important; gap: 6px !important;
+    padding: 9px 10px !important; border-radius: 10px !important; border: none !important; background: transparent !important;
+    color: #E5E7EB !important; font-size: 13px !important; font-weight: 600 !important;
+    cursor: pointer !important; text-align: left !important; min-height: 0 !important;
   }
-  .nd-dd-opt.selected { background: rgba(94, 114, 235, 0.20); }
-  .nd-dd-opt .nd-chk { color: var(--accent); font-weight: 800; font-size: 13px; }
+  :root[data-theme="light"] .nd-dd-opt { color: #1E293B !important; }
+  .nd-dd-opt.selected { background: rgba(94, 114, 235, 0.22) !important; color: #FFFFFF !important; }
+  :root[data-theme="light"] .nd-dd-opt.selected { background: rgba(79, 99, 223, 0.15) !important; color: #0F172A !important; }
+  .nd-dd-opt .nd-chk { color: var(--accent) !important; font-weight: 800 !important; font-size: 13px !important; }
   .nd-more-toggle {
-    display: flex; align-items: center; justify-content: space-between; width: 100%;
-    padding: 9px 12px; border-radius: 12px; background: rgba(148, 163, 184, 0.08);
-    border: 1px solid var(--border); color: var(--text-secondary);
-    font-size: 12.5px; font-weight: 600; cursor: pointer; margin-bottom: 8px;
+    display: flex !important; align-items: center !important; justify-content: space-between !important; width: 100% !important;
+    padding: 10px 12px !important; border-radius: 12px !important; background: rgba(255, 255, 255, 0.035) !important;
+    border: 1px solid var(--border) !important; color: var(--text-secondary) !important;
+    font-size: 12.5px !important; font-weight: 600 !important; cursor: pointer !important; margin-bottom: 8px !important;
+    min-height: 0 !important;
   }
+  :root[data-theme="light"] .nd-more-toggle { background: rgba(15, 23, 42, 0.04) !important; }
   .nd-more-box { display: none; margin-bottom: 6px; }
   .nd-more-box.open { display: block; }
-  /* Light theme polish for settings badge */
   :root[data-theme="light"] .set-ico-am { background: rgba(79, 99, 223, 0.12); color: #4F63DF; }
   :root[data-theme="light"] .set-b-warn { background: rgba(37, 99, 235, 0.12); color: #2563EB; }
 

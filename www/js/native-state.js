@@ -1,4 +1,4 @@
-/* BM-SPEND v5.3 — Module: native-state.js (État global, navigation, notifications locales, biométrie, FLAG_SECURE & bottom sheets) */
+/* BM-SPEND v5.3.1 — Module: native-state.js (État global, navigation, notifications locales, biométrie, FLAG_SECURE & bottom sheets) */
 /* =========================================================================
    8. APP STATE & NAVIGATION
    ========================================================================= */
@@ -24,7 +24,7 @@ const state = {
 
 
 /* =========================================================================
-   BM-SPEND v5.3 — Native Helpers (Haptics, Biometric, FLAG_SECURE, Sheets)
+   BM-SPEND v5.3.1 — Native Helpers (Haptics, Biometric, FLAG_SECURE, Sheets)
    ========================================================================= */
 
 const NOTIF_ID_DRIVE = 1001;
@@ -331,8 +331,13 @@ async function loadState() {
   state.trash = trash.sort((a, b) => (b.deletedAt || '').localeCompare(a.deletedAt || ''));
   state.backupHistory = backupHistory.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
 
+  // Migration v5.3.1 : aligner la rétention Corbeille à 15 jours
+  if (state.settings && state.settings.preferences && state.settings.preferences.trashRetentionDays !== 15) {
+    state.settings.preferences.trashRetentionDays = 15;
+    try { await BMDB.put('settings', state.settings); } catch (_) {}
+  }
   // Purge expired trash (> trashRetentionDays)
-  const retMs = (state.settings.preferences.trashRetentionDays || 15) * 86400000;
+  const retMs = 15 * 86400000;
   const expired = state.trash.filter((t) => Date.now() - new Date(t.deletedAt).getTime() > retMs);
   if (expired.length > 0) {
     await BMDB.atomic(['trash'], (s) => expired.forEach((t) => s.trash.delete(t.id)));
