@@ -1,4 +1,4 @@
-/* BM-SPEND v5.3.1 — Module: export.js (Générateur PDF 1.4 hors ligne & export XLSX/CSV) */
+/* BM-SPEND v5.4 — Module: export.js (Générateur PDF 1.4 hors ligne & export XLSX/CSV) */
 /* =========================================================================
    6. PURE-JS PDF 1.4 GENERATOR (Section 15 — 100% Offline, Multi-page, JPEG)
    ========================================================================= */

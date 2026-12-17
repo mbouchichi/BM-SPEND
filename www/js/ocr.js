@@ -1,4 +1,4 @@
-/* BM-SPEND v5.3.1 — Module: ocr.js (Modales, recadrage/compression image, OCR local (fra.traineddata.gz) & formulaires) */
+/* BM-SPEND v5.4 — Module: ocr.js (Modales, recadrage/compression image, OCR local (fra.traineddata.gz) & formulaires) */
 /* =========================================================================
    9. MODALS & INTERACTIVE FLOWS
    ========================================================================= */
@@ -521,6 +521,28 @@ function withOcrTimeout(promise, ms = 45000) {
   ]);
 }
 
+async function scanDocumentNative() {
+  return new Promise((resolve, reject) => {
+    const bridge = (typeof window !== 'undefined' && window.BMSpendSecure) ? window.BMSpendSecure : null;
+    if (!bridge || typeof bridge.scanDocument !== 'function') {
+      reject(new Error('DocumentScanner unavailable'));
+      return;
+    }
+    const cbName = '__bmDocScanCb_' + Date.now() + '_' + Math.floor(Math.random() * 10000);
+    window[cbName] = (ok, dataUrlOrErr, rawText) => {
+      try { delete window[cbName]; } catch (_) {}
+      if (ok) resolve({ dataUrl: String(dataUrlOrErr || ''), text: String(rawText || '') });
+      else reject(new Error(String(dataUrlOrErr || 'cancelled')));
+    };
+    try {
+      bridge.scanDocument(cbName);
+    } catch (e) {
+      try { delete window[cbName]; } catch (_) {}
+      reject(e);
+    }
+  });
+}
+
 async function runMlKitOcrNative(dataUrl) {
   return new Promise((resolve, reject) => {
     const bridge = (typeof window !== 'undefined' && window.BMSpendSecure) ? window.BMSpendSecure : null;
@@ -556,7 +578,7 @@ async function runOcrOnImage(dataUrl, onProgress = null) {
       const mlText = await runMlKitOcrNative(dataUrl);
       if (mlText && mlText.trim().length > 2) {
         if (onProgress) onProgress('Analyse terminée', 100);
-        return parseMoroccanReceiptText(mlText);
+        return { ...parseOcrText(mlText), rawText: mlText };
       }
     } catch (_) {
       // Fallback automatique vers Tesseract hors ligne
@@ -1509,12 +1531,75 @@ function openExpenseModal(opts = {}) {
       document.querySelectorAll('[data-nd-dd].nd-dd-open').forEach((f) => f.classList.remove('nd-dd-open'));
     });
   }
-  // If launched from "Scanner un ticket", open the camera directly!
+  const triggerNativeDocScan = async () => {
+    if (typeof window !== 'undefined' && window.BMSpendSecure && typeof window.BMSpendSecure.scanDocument === 'function') {
+      try {
+        const res = await scanDocumentNative();
+        if (res && res.dataUrl) {
+          tempAttachments.push({
+            id: uid('att'),
+            name: `ticket_${Date.now()}.jpg`,
+            mimeType: 'image/jpeg',
+            size: Math.round(res.dataUrl.length * 0.75),
+            dataUrl: res.dataUrl,
+            createdAt: nowIso(),
+            updatedAt: nowIso()
+          });
+          if (typeof renderThumbs === 'function') renderThumbs();
+          const parsed = res.text ? parseOcrText(res.text) : null;
+          let filled = 0;
+          if (parsed) {
+            if (parsed.amount && parsed.amount > 0) {
+              const amtEl = document.getElementById('exp-amount');
+              if (amtEl) { amtEl.value = String(parsed.amount).replace('.', ','); filled++; }
+            }
+            if (parsed.date) {
+              const de = document.getElementById('exp-date');
+              if (de) {
+                de.value = parsed.date;
+                const lbl = de.parentElement?.querySelector('.bm-date-label');
+                if (lbl) lbl.textContent = formatDateFR(parsed.date);
+                filled++;
+              }
+            }
+            if (parsed.categoryId) {
+              selectedCatId = parsed.categoryId;
+              document.getElementById('exp-cats-grid')?.querySelectorAll('.nd-cat-pill').forEach((b) => {
+                b.classList.toggle('active', b.getAttribute('data-cat-id') === selectedCatId);
+              });
+              filled++;
+            }
+            if (parsed.location) {
+              const locEl = document.getElementById('exp-location');
+              if (locEl && !locEl.value.trim()) { locEl.value = parsed.location; filled++; }
+            }
+          }
+          if (typeof saveDraft === 'function') saveDraft();
+          toast(filled > 0 ? 'Ticket scanné et pré-rempli automatiquement !' : 'Ticket scanné et joint.', 'ok');
+          return true;
+        }
+      } catch (err) {
+        if (err && String(err.message || '').toLowerCase().includes('cancel')) return true;
+        // Fallback vers caméra classique si ML Kit Document Scanner indisponible
+      }
+    }
+    const cam = document.getElementById('exp-cam-top');
+    if (cam) cam.click();
+    return false;
+  };
+  const scanChipEl = document.getElementById('nd-scan-chip');
+  if (scanChipEl) {
+    scanChipEl.addEventListener('click', (e) => {
+      if (typeof window !== 'undefined' && window.BMSpendSecure && typeof window.BMSpendSecure.scanDocument === 'function') {
+        e.preventDefault();
+        e.stopPropagation();
+        triggerNativeDocScan();
+      }
+    }, true);
+  }
+  // If launched from "Scanner un ticket", launch Google ML Kit Document Scanner directly!
   if (opts.autoScan && !isEdit) {
-    setTimeout(() => {
-      const cam = document.getElementById('exp-cam-top');
-      if (cam) cam.click();
-    }, 180);
+    setTimeout(() => { triggerNativeDocScan(); }, 180);
   }
 
   const mb = document.querySelector('#modal-root .modal-body');

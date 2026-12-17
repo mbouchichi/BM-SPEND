@@ -1,4 +1,4 @@
-/* BM-SPEND v5.3.1 — Module: ui.js (Graphiques SVG, pages, câblage événements, verrouillage PIN & initialisation) */
+/* BM-SPEND v5.4 — Module: ui.js (Graphiques SVG, pages, câblage événements, verrouillage PIN & initialisation) */
 /* =========================================================================
    15. SVG CHARTS (Section 14.3 — Zero external dependencies, real data)
    ========================================================================= */

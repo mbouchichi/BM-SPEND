@@ -1,4 +1,4 @@
-/* BM-SPEND v5.3.1 — Module: drive.js (Opérations sur avances, rapports PDF & Google Drive OAuth natif) */
+/* BM-SPEND v5.4 — Module: drive.js (Opérations sur avances, rapports PDF & Google Drive OAuth natif) */
 /* =========================================================================
    12. FINANCIAL OPERATIONS ON AN ADVANCE (Section 11)
    ========================================================================= */
