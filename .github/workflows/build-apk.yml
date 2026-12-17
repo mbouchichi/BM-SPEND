@@ -1,4 +1,4 @@
-name: Build BM-SPEND Android APK (v5.2)
+name: Build BM-SPEND Android APK (v5.3)
 
 on:
   push:
@@ -61,10 +61,17 @@ jobs:
             sed -i 's|<application|<uses-permission android:name="android.permission.USE_BIOMETRIC" />\n    <application|' "$MANIFEST"
           fi
 
-      - name: Configurer versionCode (auto) et versionName 5.2
+      - name: Configurer versionCode (auto) et versionName 5.3
         run: |
           sed -i "s/versionCode [0-9]\+/versionCode ${{ github.run_number }}/" android/app/build.gradle
-          sed -i 's/versionName ".*"/versionName "5.2"/' android/app/build.gradle
+          sed -i 's/versionName ".*"/versionName "5.3"/' android/app/build.gradle
+
+      - name: Ajouter la dépendance native Google ML Kit Text Recognition
+        run: |
+          GRADLE="android/app/build.gradle"
+          if [ -f "$GRADLE" ] && ! grep -q "text-recognition" "$GRADLE"; then
+            sed -i 's|dependencies {|dependencies {\n    implementation "com.google.mlkit:text-recognition:16.0.1"|' "$GRADLE"
+          fi
 
       - name: Ajouter le pont natif FLAG_SECURE et barres système dans MainActivity
         run: |
@@ -107,6 +114,40 @@ jobs:
                               } catch (Exception ignored) {}
                           });
                       }
+                      @android.webkit.JavascriptInterface
+                      public void recognizeText(final String dataUrl, final String callbackName) {
+                          new Thread(() -> {
+                              try {
+                                  String b64 = dataUrl;
+                                  int comma = dataUrl.indexOf(',');
+                                  if (comma >= 0) b64 = dataUrl.substring(comma + 1);
+                                  byte[] bytes = android.util.Base64.decode(b64, android.util.Base64.DEFAULT);
+                                  android.graphics.Bitmap bmp = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
+                                  if (bmp == null) throw new Exception("Image invalide");
+                                  com.google.mlkit.vision.common.InputImage img = com.google.mlkit.vision.common.InputImage.fromBitmap(bmp, 0);
+                                  com.google.mlkit.vision.text.TextRecognizer rec =
+                                      com.google.mlkit.vision.text.TextRecognition.getClient(
+                                          com.google.mlkit.vision.text.latin.TextRecognizerOptions.DEFAULT_OPTIONS);
+                                  rec.process(img)
+                                      .addOnSuccessListener(res -> {
+                                          String txt = res.getText() == null ? "" : res.getText();
+                                          String safe = org.json.JSONObject.quote(txt);
+                                          runOnUiThread(() -> getBridge().getWebView().evaluateJavascript(
+                                              "if(window['" + callbackName + "']) window['" + callbackName + "'](true," + safe + ");", null));
+                                      })
+                                      .addOnFailureListener(e -> {
+                                          String safe = org.json.JSONObject.quote(e.getMessage() == null ? "Erreur OCR" : e.getMessage());
+                                          runOnUiThread(() -> getBridge().getWebView().evaluateJavascript(
+                                              "if(window['" + callbackName + "']) window['" + callbackName + "'](false," + safe + ");", null));
+                                      });
+                              } catch (Exception e) {
+                                  String safe = org.json.JSONObject.quote(e.getMessage() == null ? "Erreur" : e.getMessage());
+                                  runOnUiThread(() -> getBridge().getWebView().evaluateJavascript(
+                                      "if(window['" + callbackName + "']) window['" + callbackName + "'](false," + safe + ");", null));
+                              }
+                          }).start();
+                      }
+
                   }, "BMSpendSecure");
               }
           }"""
@@ -136,10 +177,10 @@ jobs:
             ./gradlew assembleDebug --no-daemon
           fi
 
-      - name: Publier l'APK BM-SPEND v5.2
+      - name: Publier l'APK BM-SPEND v5.3
         uses: actions/upload-artifact@v4
         with:
-          name: BM-SPEND-Android-v5.2-APK
+          name: BM-SPEND-Android-v5.3-APK
           path: |
             android/app/build/outputs/apk/release/app-release.apk
             android/app/build/outputs/apk/debug/app-debug.apk
