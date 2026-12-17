@@ -1,4 +1,4 @@
-/* BM-SPEND v5.2 — Module: drive.js (Opérations sur avances, rapports PDF & Google Drive OAuth natif) */
+/* BM-SPEND v5.3 — Module: drive.js (Opérations sur avances, rapports PDF & Google Drive OAuth natif) */
 /* =========================================================================
    12. FINANCIAL OPERATIONS ON AN ADVANCE (Section 11)
    ========================================================================= */
@@ -1174,6 +1174,7 @@ async function syncToGoogleDrive({ force = false, onProgress = null } = {}) {
     clearDriveDirty();
     await saveDriveConfig({ lastSyncAt: nowIso, lastSyncDate: todayISO(), pendingSync: false });
     triggerHaptic('success');
+    if (typeof render === 'function') render();
     toast('Aperçu Canvas : sauvegarde Google Drive simulée.', 'ok');
     return { ok: true, kb: 12, uploadedCount: 0, simulated: true };
   }
@@ -1213,7 +1214,7 @@ async function syncToGoogleDrive({ force = false, onProgress = null } = {}) {
       }
     }
 
-    if (onProgress) onProgress(`Envoi de la base légère (${DRIVE_DATA_FILE})...`);
+    if (onProgress) onProgress('Envoi de vos données en cours...');
     const lightAttachments = state.attachments.map(({ dataUrl, ...meta }) => ({
       ...meta,
       driveFileId: uploadedIds[meta.id] || meta.driveFileId || null
@@ -1262,6 +1263,7 @@ async function syncToGoogleDrive({ force = false, onProgress = null } = {}) {
       pendingSync: false
     });
     triggerHaptic('success');
+    if (typeof render === 'function') render();
     if (force) toast(`Sauvegarde Drive réussie (${kb} Ko + ${uploadedCount} ticket(s)).`, 'ok');
     return { ok: true, kb, uploadedCount };
   } catch (err) {

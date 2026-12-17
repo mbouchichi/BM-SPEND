@@ -1,4 +1,4 @@
-/* BM-SPEND v5.2 — Module: ocr.js (Modales, recadrage/compression image, OCR local (fra.traineddata.gz) & formulaires) */
+/* BM-SPEND v5.3 — Module: ocr.js (Modales, recadrage/compression image, OCR local (fra.traineddata.gz) & formulaires) */
 /* =========================================================================
    9. MODALS & INTERACTIVE FLOWS
    ========================================================================= */
@@ -521,7 +521,47 @@ function withOcrTimeout(promise, ms = 45000) {
   ]);
 }
 
+async function runMlKitOcrNative(dataUrl) {
+  return new Promise((resolve, reject) => {
+    const bridge = (typeof window !== 'undefined' && window.BMSpendSecure) ? window.BMSpendSecure : null;
+    if (!bridge || typeof bridge.recognizeText !== 'function') {
+      reject(new Error('MLKit unavailable'));
+      return;
+    }
+    const cbName = '__bmMlKitCb_' + Date.now() + '_' + Math.floor(Math.random() * 10000);
+    const timer = setTimeout(() => {
+      try { delete window[cbName]; } catch (_) {}
+      reject(new Error('MLKit timeout'));
+    }, 15000);
+    window[cbName] = (ok, textOrErr) => {
+      clearTimeout(timer);
+      try { delete window[cbName]; } catch (_) {}
+      if (ok) resolve(String(textOrErr || ''));
+      else reject(new Error(String(textOrErr || 'Erreur ML Kit')));
+    };
+    try {
+      bridge.recognizeText(dataUrl, cbName);
+    } catch (e) {
+      clearTimeout(timer);
+      try { delete window[cbName]; } catch (_) {}
+      reject(e);
+    }
+  });
+}
+
 async function runOcrOnImage(dataUrl, onProgress = null) {
+  if (typeof window !== 'undefined' && window.BMSpendSecure && typeof window.BMSpendSecure.recognizeText === 'function') {
+    try {
+      if (onProgress) onProgress('Lecture rapide ML Kit...', 35);
+      const mlText = await runMlKitOcrNative(dataUrl);
+      if (mlText && mlText.trim().length > 2) {
+        if (onProgress) onProgress('Analyse terminée', 100);
+        return parseMoroccanReceiptText(mlText);
+      }
+    } catch (_) {
+      // Fallback automatique vers Tesseract hors ligne
+    }
+  }
   let worker;
   try {
     worker = await withOcrTimeout(getOcrWorker(onProgress), 45000);
@@ -1226,107 +1266,181 @@ function openExpenseModal(opts = {}) {
   const locNames = [...new Set(state.locations.map((l) => l.name))];
   const paymentModes = state.settings.preferences.paymentModes || DEFAULT_PAYMENT_MODES;
 
+  // Order categories: Carburant > Repas > Hôtel > Autre > Péage > ...
+  const _catRank = (c) => {
+    const n = String(c.name || '').toLowerCase();
+    if (n.includes('carbur')) return 1;
+    if (n.includes('repas')) return 2;
+    if (n.includes('hotel') || n.includes('hôtel')) return 3;
+    if (n.startsWith('autre')) return 4;
+    if (n.includes('peage') || n.includes('péage')) return 5;
+    return 10 + (c.order || 50);
+  };
+  const orderedCats = [...state.categories].sort((a, b) => _catRank(a) - _catRank(b));
+  const advOpts = (isEdit ? state.advances : activeAdvances).map((a) => ({ value: a.id, label: `N° ${a.reference}` }));
+  const advInitObj = advOpts.find((o) => o.value === defaultAdvId) || advOpts[0] || { value: '', label: 'Aucune avance' };
+  const initClientVal = isEdit ? (editExp.clientName || '') : (dupExp ? (dupExp.clientName || '') : (draft ? draft.clientName || '' : ''));
+  const clientOpts = [{ value: '', label: 'Aucun client' }, ...clientNames.map((n) => ({ value: n, label: n }))];
+  const initPayVal = (isEdit ? editExp.paymentMode : (dupExp ? dupExp.paymentMode : (draft ? draft.paymentMode : ''))) || paymentModes[0];
+  const payOpts = paymentModes.map((m) => ({ value: m, label: m }));
+  const chevSvg = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m6 9 6 6 6-6"/></svg>';
+
   showModal(isEdit ? 'Modifier la dépense' : 'Nouvelle dépense', `
-    ${draft ? `<div class="badge badge-info" style="margin-bottom:10px;width:100%;justify-content:space-between;padding:8px 12px;"><span>Brouillon repris automatiquement</span><button type="button" class="link-btn" style="padding:0;min-height:auto;" id="clear-draft-btn">Effacer</button></div>` : ''}
-    <div class="card card-compact" style="margin-bottom:14px;">
-      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
-        <strong style="font-size:13px;">Justificatif (Photo / PDF)</strong>
-        <span class="badge ${docStatus === 'justifiee' ? 'badge-success' : (docStatus === 'a_justifier' ? 'badge-warning' : 'badge-muted')}" id="exp-doc-badge">
-          ${DOC_STATUS_LABELS[docStatus] || 'Enregistrée'}
-        </span>
+    ${draft ? `<div class="badge badge-info" style="margin-bottom:8px;width:100%;justify-content:space-between;padding:6px 10px;"><span>Brouillon repris</span><button type="button" class="link-btn" style="padding:0;min-height:auto;" id="clear-draft-btn">Effacer</button></div>` : ''}
+    <div class="nd-hero-row">
+      <div class="nd-amt-wrap">
+        <div class="nd-amt-label">Montant <span>(MAD)</span></div>
+        <input class="nd-amt-input tabular" inputmode="decimal" id="exp-amount" placeholder="0,00" value="${isEdit ? fromCents(editExp.amountCents) : (dupExp ? fromCents(dupExp.amountCents) : (draft ? draft.amount || '' : ''))}" />
       </div>
-      <div class="upload-dropzone" style="margin-bottom:10px;">
-        <input type="file" accept="image/*" capture="environment" id="exp-cam-top" class="file-overlay-input" aria-label="Photographier le justificatif" />
-        <span style="color:var(--accent);">${icon('Camera', 28)}</span>
-        <strong style="font-size:15px;">Photographier le justificatif</strong>
-        <span class="small muted">Appuyez pour ouvrir la caméra</span>
+      <div class="nd-scan-chip ${tempAttachments.length > 0 ? 'has-file' : ''}" id="nd-scan-chip">
+        <input type="file" accept="image/*" capture="environment" id="exp-cam-top" class="file-overlay-input" aria-label="Scanner le justificatif" />
+        ${icon('Camera', 20)}
+        <span id="nd-scan-lbl">${tempAttachments.length > 0 ? 'Ticket ✓' : 'Scanner'}</span>
       </div>
-      <div class="grid-2" style="margin-bottom:8px;">
-        <div class="btn btn-secondary btn-sm file-overlay-btn">
-          <input type="file" accept="image/*" multiple id="exp-gal-input" class="file-overlay-input" aria-label="Choisir une photo dans la galerie" />
-          ${icon('Images', 16)} Photo
-        </div>
-        <div class="btn btn-secondary btn-sm file-overlay-btn">
-          <input type="file" accept=".pdf,.png,.jpg,.jpeg,.webp,application/pdf" multiple id="exp-file-input" class="file-overlay-input" aria-label="Choisir un fichier" />
-          ${icon('FolderOpen', 16)} Fichier
-        </div>
-      </div>
-      <div id="exp-ocr-bar" style="display:${tempAttachments.some((a) => a.mimeType !== 'application/pdf') ? 'flex' : 'none'};gap:8px;margin-bottom:8px;">
-        <button type="button" class="btn btn-secondary btn-sm" id="exp-ocr-btn" style="flex:1.4;">
-          ${icon('Sparkles', 15)} Lire (OCR local)
+    </div>
+
+    <div class="nd-sub-links">
+      <label><input type="checkbox" id="exp-no-receipt-chk" ${docStatus === 'a_justifier' && tempAttachments.length === 0 ? 'checked' : ''} /> Sans justificatif</label>
+      <span class="nd-file-links">
+        <span class="nd-file-link"><input type="file" accept="image/*" multiple id="exp-gal-input" class="file-overlay-input" aria-label="Galerie" />Photo</span>
+        <span class="nd-file-link"><input type="file" accept=".pdf,.png,.jpg,.jpeg,.webp,application/pdf" multiple id="exp-file-input" class="file-overlay-input" aria-label="Fichier" />PDF / Fichier</span>
+      </span>
+    </div>
+    <span class="badge ${docStatus === 'justifiee' ? 'badge-success' : (docStatus === 'a_justifier' ? 'badge-warning' : 'badge-muted')}" id="exp-doc-badge" style="display:none;">${DOC_STATUS_LABELS[docStatus] || 'Enregistrée'}</span>
+    <div id="exp-no-receipt-wrap" style="display:${docStatus === 'a_justifier' && tempAttachments.length === 0 ? 'block' : 'none'};margin-bottom:8px;">
+      <input class="input" id="exp-no-receipt-reason" placeholder="Motif (ex : ticket perdu, péage sans reçu)..." value="${esc(noReceiptReason)}" />
+    </div>
+    <div id="exp-ocr-bar" style="display:${tempAttachments.some((a) => a.mimeType !== 'application/pdf') ? 'flex' : 'none'};gap:6px;margin-bottom:8px;">
+      <button type="button" class="btn btn-secondary btn-sm" id="exp-ocr-btn" style="flex:1.4;">${icon('Sparkles', 14)} Lire le ticket</button>
+      <button type="button" class="btn btn-secondary btn-sm" id="exp-handwritten-btn" style="flex:1;">${icon('PenLine', 14)} Bon manuscrit</button>
+    </div>
+    <div class="thumb-grid" id="exp-thumbs" style="margin-bottom:${tempAttachments.length > 0 ? '8px' : '0'};"></div>
+
+    <div class="nd-cat-scroll" id="exp-cats-grid">
+      ${orderedCats.map((c) => `
+        <button type="button" class="nd-cat-pill cat-btn ${c.id === selectedCatId ? 'active' : ''}" data-cat-id="${esc(c.id)}">
+          ${icon(c.icon || 'Ellipsis', 14)}
+          <span>${esc(c.name)}</span>
         </button>
-        <button type="button" class="btn btn-secondary btn-sm" id="exp-handwritten-btn" style="flex:1;">
-          ${icon('PenLine', 15)} Bon manuscrit
-        </button>
-      </div>
-      <div class="thumb-grid" id="exp-thumbs"></div>
-      <div style="margin-top:8px;">
-        <label style="display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;">
-          <input type="checkbox" id="exp-no-receipt-chk" ${docStatus === 'a_justifier' && tempAttachments.length === 0 ? 'checked' : ''} />
-          Déclarer cette dépense sans justificatif
-        </label>
-        <div id="exp-no-receipt-wrap" style="display:${docStatus === 'a_justifier' && tempAttachments.length === 0 ? 'block' : 'none'};margin-top:8px;">
-          <input class="input" id="exp-no-receipt-reason" placeholder="Motif / note (ex : ticket perdu, péage sans reçu)..." value="${esc(noReceiptReason)}" />
+      `).join('')}
+    </div>
+
+    <div class="nd-grid2">
+      <div class="nd-field" data-nd-dd="exp-adv">
+        <label>Avance</label>
+        <input type="hidden" id="exp-adv" value="${esc(advInitObj.value)}" />
+        <button type="button" class="nd-dd-trigger"><span class="nd-val">${esc(advInitObj.label)}</span>${chevSvg}</button>
+        <div class="nd-dd-menu">
+          ${advOpts.map((o) => `<button type="button" class="nd-dd-opt ${o.value === advInitObj.value ? 'selected' : ''}" data-dd-val="${esc(o.value)}"><span>${esc(o.label)}</span><span class="nd-chk">${o.value === advInitObj.value ? '✓' : ''}</span></button>`).join('')}
         </div>
       </div>
-    </div>
-    <div class="field">
-      <label>Bon d’avance *</label>
-      ${renderCustomSelect('exp-adv', (isEdit ? state.advances : activeAdvances).map((a) => ({ value: a.id, label: `${a.reference} — ${a.mission}` })), defaultAdvId)}
-    </div>
-    <div class="field">
-      <label>Montant de la dépense (MAD) *</label>
-      <input class="input amount-input-hero tabular" inputmode="decimal" id="exp-amount" placeholder="0,00 MAD" value="${isEdit ? fromCents(editExp.amountCents) : (dupExp ? fromCents(dupExp.amountCents) : (draft ? draft.amount || '' : ''))}" />
-    </div>
-    <div class="grid-2">
-      <div class="field">
-        <label>Date *</label>
+      <div class="nd-field">
+        <label>Date</label>
         ${renderCustomDateInput('exp-date', isEdit ? editExp.date : (draft ? draft.date || todayISO() : todayISO()))}
       </div>
-      <div class="field">
-        <label>N° Bon de travaux (BT)</label>
-        <input class="input" id="exp-bt" placeholder="Ex : BT-1042" value="${esc(isEdit ? (editExp.btNumber || '') : (dupExp ? (dupExp.btNumber || '') : (draft ? draft.btNumber || '' : '')))}" />
-      </div>
     </div>
-    <div class="field">
-      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">
-        <label style="margin:0;">Catégorie *</label>
-        <button type="button" class="link-btn" id="exp-cat-sheet-btn" style="font-size:12px;">Liste complète ▾</button>
-      </div>
-      <div class="grid-3" id="exp-cats-grid">
-        ${state.categories.map((c) => `
-          <button type="button" class="cat-btn ${c.id === selectedCatId ? 'active' : ''}" data-cat-id="${esc(c.id)}">
-            ${icon(c.icon || 'Ellipsis', 20)}
-            <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%;">${esc(c.name)}</span>
-          </button>
-        `).join('')}
-      </div>
-    </div>
-    <div class="grid-2">
-      <div class="field">
+
+    <div class="nd-grid2">
+      <div class="nd-field" data-nd-dd="exp-client">
         <label>Client</label>
-        ${renderCustomSelect('exp-client', buildClientSelectOptions(clientNames, isEdit ? (editExp.clientName || '') : (dupExp ? (dupExp.clientName || '') : (draft ? draft.clientName || '' : ''))), isEdit ? (editExp.clientName || '') : (dupExp ? (dupExp.clientName || '') : (draft ? draft.clientName || '' : '')))}
+        <input type="hidden" id="exp-client" value="${esc(initClientVal)}" />
+        <button type="button" class="nd-dd-trigger"><span class="nd-val">${esc(initClientVal || 'Aucun client')}</span>${chevSvg}</button>
+        <div class="nd-dd-menu">
+          ${clientOpts.map((o) => `<button type="button" class="nd-dd-opt ${o.value === initClientVal ? 'selected' : ''}" data-dd-val="${esc(o.value)}"><span>${esc(o.label)}</span><span class="nd-chk">${o.value === initClientVal ? '✓' : ''}</span></button>`).join('')}
+        </div>
       </div>
-      <div class="field">
-        <label>Lieu</label>
-        <input class="input" id="exp-location" placeholder="Ville / Site" value="${esc(isEdit ? (editExp.location || '') : (dupExp ? (dupExp.location || '') : (draft ? draft.location || '' : '')))}" />
+      <div class="nd-field">
+        <label>N° Bon (BT)</label>
+        <input class="nd-in" id="exp-bt" placeholder="Ex : BT-1042" value="${esc(isEdit ? (editExp.btNumber || '') : (dupExp ? (dupExp.btNumber || '') : (draft ? draft.btNumber || '' : '')))}" />
       </div>
     </div>
-    <div class="field">
-      <label>Mode de paiement</label>
-      ${renderCustomSelect('exp-paymode', paymentModes.map((m) => ({ value: m, label: m })), (isEdit ? editExp.paymentMode : (dupExp ? dupExp.paymentMode : (draft ? draft.paymentMode : ''))) || paymentModes[0])}
+
+    <button type="button" class="nd-more-toggle" id="nd-more-toggle">
+      <span>Lieu, paiement &amp; observations</span>
+      <span id="nd-more-lbl">${isEdit || dupExp ? 'Masquer ▲' : 'Plus d’options ▼'}</span>
+    </button>
+    <div class="nd-more-box ${isEdit || dupExp ? 'open' : ''}" id="nd-more-box">
+      <div class="nd-grid2">
+        <div class="nd-field">
+          <label>Lieu</label>
+          <input class="nd-in" id="exp-location" placeholder="Ville / Site" value="${esc(isEdit ? (editExp.location || '') : (dupExp ? (dupExp.location || '') : (draft ? draft.location || '' : '')))}" />
+        </div>
+        <div class="nd-field" data-nd-dd="exp-paymode">
+          <label>Paiement</label>
+          <input type="hidden" id="exp-paymode" value="${esc(initPayVal)}" />
+          <button type="button" class="nd-dd-trigger"><span class="nd-val">${esc(initPayVal)}</span>${chevSvg}</button>
+          <div class="nd-dd-menu">
+            ${payOpts.map((o) => `<button type="button" class="nd-dd-opt ${o.value === initPayVal ? 'selected' : ''}" data-dd-val="${esc(o.value)}"><span>${esc(o.label)}</span><span class="nd-chk">${o.value === initPayVal ? '✓' : ''}</span></button>`).join('')}
+          </div>
+        </div>
+      </div>
+      <div class="nd-field">
+        <label>Observations / Motif</label>
+        <input class="nd-in" id="exp-notes" placeholder="Détails éventuels..." value="${esc(isEdit ? (editExp.notes || '') : (dupExp ? (dupExp.notes || '') : (draft ? draft.notes || '' : '')))}" />
+      </div>
     </div>
-    <div class="field">
-      <label>Observations / Motif</label>
-      <input class="input" id="exp-notes" placeholder="Détails de la dépense..." value="${esc(isEdit ? (editExp.notes || '') : (dupExp ? (dupExp.notes || '') : (draft ? draft.notes || '' : '')))}" />
-    </div>
-
-
-
-          `, `
+  `, `
     <button class="btn btn-secondary" style="flex:1" id="exp-cancel">Annuler</button>
-    <button class="btn btn-primary" style="flex:2" id="exp-save">${isEdit ? 'Enregistrer' : 'Enregistrer la dépense'}</button>
+    <button class="btn btn-primary" style="flex:1.7" id="exp-save">${isEdit ? 'Enregistrer' : 'Enregistrer'}</button>
   `);
+
+  // Wire custom auto-flipping dropdowns (zero native Android popup)
+  document.querySelectorAll('[data-nd-dd]').forEach((field) => {
+    const hid = document.getElementById(field.getAttribute('data-nd-dd'));
+    const trig = field.querySelector('.nd-dd-trigger');
+    const valEl = trig.querySelector('.nd-val');
+    const optsEls = field.querySelectorAll('.nd-dd-opt');
+    trig.onclick = (e) => {
+      e.stopPropagation();
+      const wasOpen = field.classList.contains('nd-dd-open');
+      document.querySelectorAll('[data-nd-dd].nd-dd-open').forEach((f) => f.classList.remove('nd-dd-open'));
+      if (!wasOpen) {
+        const sheet = field.closest('.modal-sheet') || document.body;
+        const fRect = field.getBoundingClientRect();
+        const sRect = sheet.getBoundingClientRect();
+        const spaceBelow = sRect.bottom - fRect.bottom - 16;
+        const spaceAbove = fRect.top - sRect.top - 16;
+        field.classList.toggle('nd-dd-up', spaceBelow < 185 && spaceAbove > spaceBelow);
+        field.classList.add('nd-dd-open');
+      }
+    };
+    optsEls.forEach((opt) => {
+      opt.onclick = (e) => {
+        e.stopPropagation();
+        optsEls.forEach((o) => { o.classList.remove('selected'); o.querySelector('.nd-chk').textContent = ''; });
+        opt.classList.add('selected');
+        opt.querySelector('.nd-chk').textContent = '✓';
+        const v = opt.getAttribute('data-dd-val');
+        const lbl = opt.querySelector('span').textContent;
+        if (hid) { hid.value = v; hid.dispatchEvent(new Event('change')); }
+        valEl.textContent = lbl;
+        field.classList.remove('nd-dd-open');
+      };
+    });
+  });
+  const moreToggle = document.getElementById('nd-more-toggle');
+  if (moreToggle) {
+    moreToggle.onclick = () => {
+      document.querySelectorAll('[data-nd-dd].nd-dd-open').forEach((f) => f.classList.remove('nd-dd-open'));
+      const box = document.getElementById('nd-more-box');
+      const open = box.classList.toggle('open');
+      const lbl = document.getElementById('nd-more-lbl');
+      if (lbl) lbl.textContent = open ? 'Masquer ▲' : 'Plus d’options ▼';
+    };
+  }
+  const modalBodyClick = document.querySelector('#modal-root .modal-sheet');
+  if (modalBodyClick) {
+    modalBodyClick.addEventListener('click', () => {
+      document.querySelectorAll('[data-nd-dd].nd-dd-open').forEach((f) => f.classList.remove('nd-dd-open'));
+    });
+  }
+  // If launched from "Scanner un ticket", open the camera directly!
+  if (opts.autoScan && !isEdit) {
+    setTimeout(() => {
+      const cam = document.getElementById('exp-cam-top');
+      if (cam) cam.click();
+    }, 180);
+  }
 
   const mb = document.querySelector('#modal-root .modal-body');
   if (mb) mb.scrollTop = 0;
@@ -1348,6 +1462,7 @@ function openExpenseModal(opts = {}) {
     }
     badge.className = `badge ${docStatus === 'justifiee' ? 'badge-success' : (docStatus === 'a_justifier' ? 'badge-warning' : 'badge-muted')}`;
     badge.textContent = DOC_STATUS_LABELS[docStatus] || 'Enregistrée';
+    const sc = document.getElementById('nd-scan-chip'); const sl = document.getElementById('nd-scan-lbl'); if (sc && sl) { sc.classList.toggle('has-file', tempAttachments.length > 0); sl.textContent = tempAttachments.length > 0 ? 'Ticket ✓' : 'Scanner'; }
     ocrBar.style.display = tempAttachments.some((a) => a.mimeType !== 'application/pdf') ? 'flex' : 'none';
 
     wrap.innerHTML = tempAttachments.map((att, idx) => `

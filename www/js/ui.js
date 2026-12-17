@@ -1,11 +1,11 @@
-/* BM-SPEND v5.2 — Module: ui.js (Graphiques SVG, pages, câblage événements, verrouillage PIN & initialisation) */
+/* BM-SPEND v5.3 — Module: ui.js (Graphiques SVG, pages, câblage événements, verrouillage PIN & initialisation) */
 /* =========================================================================
    15. SVG CHARTS (Section 14.3 — Zero external dependencies, real data)
    ========================================================================= */
 function renderPieChartSvg(slices) {
   const total = slices.reduce((s, x) => s + x.value, 0);
   if (total <= 0) return '<div class="small muted" style="text-align:center;padding:24px;">Aucune dépense sur cette période</div>';
-  const colors = ['#34D399', '#60A5FA', '#A78BFA', '#F59E0B', '#22C55E', '#F472B6', '#94A3B8'];
+  const colors = ['#34D399', '#60A5FA', '#A78BFA', '#38BDF8', '#22C55E', '#F472B6', '#94A3B8'];
   let cum = 0;
   const paths = slices.map((s, i) => {
     const pct = s.value / total;
@@ -176,15 +176,15 @@ function renderHome() {
       </button>
     </div>
 
-    <div class="set-sec-label">Soldes (avances soldées)</div>
+    <div class="set-sec-label">Soldes</div>
     <div class="bm-soldes-card">
-      <div class="bm-soldes-cell" data-nav="receivables">
+      <div class="bm-soldes-cell" data-nav="advances">
         <div class="small muted">À restituer</div>
-        <div class="tabular" style="font-size:16px;font-weight:750;color:#60A5FA;margin-top:3px;">${formatMAD(globalSum.toReturnCents || 0)}</div>
+        <div class="tabular" style="font-size:16px;font-weight:750;color:#60A5FA;margin-top:3px;">${formatMAD(state.advances.filter((a) => a.status !== 'regularisee' && a.status !== 'archivee').reduce((sum, a) => { const sm = FinanceEngine.computeAdvanceSummary(a.id, state); return sum + (sm && sm.balanceCents > 0 ? sm.balanceCents : 0); }, 0))}</div>
       </div>
       <div class="bm-soldes-cell" data-nav="receivables">
         <div class="small muted">À récupérer</div>
-        <div class="tabular" style="font-size:16px;font-weight:750;color:#F87171;margin-top:3px;">${formatMAD(globalSum.toRecoverCents || 0)}</div>
+        <div class="tabular" style="font-size:16px;font-weight:750;color:#F87171;margin-top:3px;">${formatMAD(Math.max(0, FinanceEngine.computePersonalPool(state).remainingOwedCents || 0))}</div>
       </div>
     </div>
 
@@ -404,7 +404,7 @@ function renderReports() {
     byCat[c.name] = (byCat[c.name] || 0) + e.amountCents;
   });
   const slices = Object.entries(byCat).map(([label, value]) => ({ label, value })).sort((a, b) => b.value - a.value);
-  const barColors = ['#34D399', '#60A5FA', '#A78BFA', '#F59E0B', '#94A3B8', '#22C55E', '#F472B6'];
+  const barColors = ['#34D399', '#60A5FA', '#A78BFA', '#38BDF8', '#94A3B8', '#22C55E', '#F472B6'];
 
   const byMonth = {};
   filtered.forEach((e) => {
@@ -836,7 +836,7 @@ function renderBottomNav() {
         <button class="nav-item ${r === 'advances' || r === 'advance-detail' ? 'active' : ''}" data-nav="advances">${icon('Wallet', 20)}<span>Avances</span></button>
         <button class="nav-add-wrap" id="nav-add-expense" type="button" aria-label="Ajouter une dépense">
           <span class="nav-add-circle">${icon('Plus', 24)}</span>
-          <span>Dépense</span>
+          <span>Ajouter</span>
         </button>
         <button class="nav-item ${r === 'reports' ? 'active' : ''}" data-nav="reports">${icon('ChartNoAxesColumnIncreasing', 20)}<span>Rapports</span></button>
         <button class="nav-item ${r === 'settings' || r === 'clients' ? 'active' : ''}" data-nav="settings">${icon('Settings', 20)}<span>Réglages</span></button>
@@ -1068,7 +1068,7 @@ function bindEvents() {
       `);
       bindClick('qa-new-adv', () => { closeModal(); openAdvanceModal(); });
       bindClick('qa-new-exp', () => { closeModal(); openExpenseModal(currentAdv ? { advanceId: currentAdv.id } : {}); });
-      bindClick('qa-scan-exp', () => { closeModal(); openExpenseModal(currentAdv ? { advanceId: currentAdv.id } : {}); });
+      bindClick('qa-scan-exp', () => { closeModal(); openExpenseModal({ ...(currentAdv ? { advanceId: currentAdv.id } : {}), autoScan: true }); });
     };
   }
   bindClick('home-quick-exp', () => {
@@ -1077,7 +1077,7 @@ function bindEvents() {
   });
   bindClick('home-quick-scan', () => {
     const adv = getDisplayedHomeAdv();
-    openExpenseModal(adv ? { advanceId: adv.id } : {});
+    openExpenseModal({ ...(adv ? { advanceId: adv.id } : {}), autoScan: true });
   });
   bindClick('home-new-adv-btn', () => openAdvanceModal());
   const track = document.getElementById('bm-card-track');
@@ -1192,35 +1192,45 @@ function bindEvents() {
       toast('Seules les avances non clôturées avec 0 dépense peuvent être supprimées.', 'err');
       return;
     }
+    const retDays = state.settings.preferences?.trashRetentionDays || 15;
     showModal(`Supprimer ${a.reference}`, `
-      <p>Voulez-vous supprimer définitivement l’avance <strong>${esc(a.reference)}</strong> (${formatMAD(a.initialAmountCents)}) ?</p>
-      <p class="small muted">Cette avance n’est pas clôturée et ne contient aucune dépense.</p>
+      <p>Déplacer l’avance <strong>${esc(a.reference)}</strong> (${formatMAD(a.initialAmountCents)}) vers la corbeille ?</p>
+      <p class="small muted">Vous pourrez la restaurer pendant ${retDays} jours depuis Réglages → Corbeille.</p>
     `, `
       <button class="btn btn-secondary" style="flex:1" id="del-adv-cancel">Annuler</button>
-      <button class="btn btn-danger" style="flex:2" id="del-adv-confirm">${icon('Trash2', 16)} Supprimer</button>
+      <button class="btn btn-danger" style="flex:2" id="del-adv-confirm">${icon('Trash2', 16)} Mettre à la corbeille</button>
     `);
     document.getElementById('del-adv-cancel').onclick = closeModal;
     document.getElementById('del-adv-confirm').onclick = async () => {
       const t = nowIso();
       const relTxs = state.transactions.filter((tx) => tx.advanceId === a.id);
       const relAtts = state.attachments.filter((at) => at.advanceId === a.id);
-      await BMDB.atomic(['advances', 'transactions', 'attachments', 'auditLogs'], (s) => {
+      await BMDB.atomic(['advances', 'transactions', 'attachments', 'trash', 'auditLogs'], (s) => {
         s.advances.delete(a.id);
         relTxs.forEach((tx) => s.transactions.delete(tx.id));
         relAtts.forEach((at) => s.attachments.delete(at.id));
+        s.trash.put({
+          id: uid('tr'),
+          kind: 'advance',
+          label: `Avance ${a.reference} (${formatMAD(a.initialAmountCents)})`,
+          advance: a,
+          transactions: relTxs,
+          attachments: relAtts,
+          deletedAt: t
+        });
         s.auditLogs.put({
           id: uid('log'),
           entityType: 'advance',
           entityId: a.id,
-          action: 'delete',
-          details: `Suppression de l’avance ${a.reference} (0 dépense, non clôturée)`,
+          action: 'trash',
+          details: `Mise à la corbeille de l’avance ${a.reference} (conservée ${retDays} jours)`,
           createdAt: t,
           updatedAt: t
         });
       });
       await loadState();
       closeModal();
-      toast(`Avance ${a.reference} supprimée.`, 'ok');
+      toast(`Avance ${a.reference} déplacée vers la corbeille.`, 'ok');
       navigate('advances');
     };
   });
@@ -1814,6 +1824,21 @@ function bindEvents() {
       b.onclick = async () => {
         const tr = state.trash.find((x) => x.id === b.getAttribute('data-restore-tr'));
         if (!tr) return;
+        if (tr.advance) {
+          await BMDB.atomic(['advances', 'transactions', 'attachments', 'trash', 'auditLogs'], (s) => {
+            s.advances.put(tr.advance);
+            (tr.transactions || []).forEach((tx) => s.transactions.put(tx));
+            (tr.attachments || []).forEach((at) => s.attachments.put(at));
+            s.trash.delete(tr.id);
+            s.auditLogs.put({
+              id: uid('log'), entityType: 'advance', entityId: tr.advance.id,
+              action: 'restore', details: `Restauration de l’avance ${tr.advance.reference}`,
+              createdAt: nowIso(), updatedAt: nowIso()
+            });
+          });
+          await loadState(); closeModal(); toast(`Avance ${tr.advance.reference} restaurée.`, 'ok'); render();
+          return;
+        }
         if (tr.expense) {
           const parentAdv = state.advances.find((a) => a.id === tr.expense.advanceId);
           if (!parentAdv) {
