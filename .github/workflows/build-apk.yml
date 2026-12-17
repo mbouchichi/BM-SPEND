@@ -1,4 +1,4 @@
-name: Build BM-SPEND Android APK (v5.3.1)
+name: Build BM-SPEND Android APK (v5.4)
 
 on:
   push:
@@ -61,30 +61,93 @@ jobs:
             sed -i 's|<application|<uses-permission android:name="android.permission.USE_BIOMETRIC" />\n    <application|' "$MANIFEST"
           fi
 
-      - name: Configurer versionCode (auto) et versionName 5.3.1
+      - name: Configurer versionCode (auto) et versionName 5.4
         run: |
           sed -i "s/versionCode [0-9]\+/versionCode ${{ github.run_number }}/" android/app/build.gradle
-          sed -i 's/versionName ".*"/versionName "5.3.1"/' android/app/build.gradle
+          sed -i 's/versionName ".*"/versionName "5.4"/' android/app/build.gradle
 
       - name: Ajouter la dépendance native Google ML Kit Text Recognition
         run: |
           GRADLE="android/app/build.gradle"
           if [ -f "$GRADLE" ] && ! grep -q "text-recognition" "$GRADLE"; then
-            sed -i 's|dependencies {|dependencies {\n    implementation "com.google.mlkit:text-recognition:16.0.1"|' "$GRADLE"
+            sed -i 's|dependencies {|dependencies {\n    implementation "com.google.mlkit:text-recognition:16.0.1"\n    implementation "com.google.android.gms:play-services-mlkit-document-scanner:16.0.0-beta1"|' "$GRADLE"
           fi
 
-      - name: Ajouter le pont natif FLAG_SECURE et barres système dans MainActivity
+      - name: Ajouter le pont natif FLAG_SECURE, barres système et Google ML Kit Document Scanner dans MainActivity
         run: |
           MAIN=$(find android/app/src/main/java -name "MainActivity.java" | head -n 1)
           if [ -n "$MAIN" ] && ! grep -q "BMSpendSecure" "$MAIN"; then
             python3 - << 'PYEOF'
-          import os, glob
+          import glob
           main_path = glob.glob("android/app/src/main/java/**/MainActivity.java", recursive=True)[0]
           with open(main_path, "r", encoding="utf-8") as f:
               code = f.read()
-          code = code.replace(
-              "public class MainActivity extends BridgeActivity {}",
-              """public class MainActivity extends BridgeActivity {
+          new_class = """public class MainActivity extends BridgeActivity {
+              private String pendingScanCallback = null;
+              private androidx.activity.result.ActivityResultLauncher<androidx.activity.result.IntentSenderRequest> docScanLauncher;
+
+              @Override
+              public void onCreate(android.os.Bundle savedInstanceState) {
+                  super.onCreate(savedInstanceState);
+                  docScanLauncher = registerForActivityResult(
+                      new androidx.activity.result.contract.ActivityResultContracts.StartIntentSenderForResult(),
+                      result -> {
+                          final String cb = pendingScanCallback;
+                          pendingScanCallback = null;
+                          if (cb == null) return;
+                          if (result.getResultCode() == android.app.Activity.RESULT_OK && result.getData() != null) {
+                              com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult scanResult =
+                                  com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult.fromActivityResultIntent(result.getData());
+                              if (scanResult != null && scanResult.getPages() != null && !scanResult.getPages().isEmpty()) {
+                                  final android.net.Uri pageUri = scanResult.getPages().get(0).getImageUri();
+                                  new Thread(() -> {
+                                      try {
+                                          java.io.InputStream is = getContentResolver().openInputStream(pageUri);
+                                          java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
+                                          byte[] buf = new byte[8192];
+                                          int n;
+                                          while ((n = is.read(buf)) != -1) bos.write(buf, 0, n);
+                                          is.close();
+                                          byte[] imgBytes = bos.toByteArray();
+                                          final String dataUrl = "data:image/jpeg;base64," + android.util.Base64.encodeToString(imgBytes, android.util.Base64.NO_WRAP);
+                                          android.graphics.Bitmap bmp = android.graphics.BitmapFactory.decodeByteArray(imgBytes, 0, imgBytes.length);
+                                          if (bmp != null) {
+                                              com.google.mlkit.vision.common.InputImage img = com.google.mlkit.vision.common.InputImage.fromBitmap(bmp, 0);
+                                              com.google.mlkit.vision.text.TextRecognizer rec =
+                                                  com.google.mlkit.vision.text.TextRecognition.getClient(
+                                                      com.google.mlkit.vision.text.latin.TextRecognizerOptions.DEFAULT_OPTIONS);
+                                              rec.process(img)
+                                                  .addOnSuccessListener(tr -> {
+                                                      String safeUrl = org.json.JSONObject.quote(dataUrl);
+                                                      String safeTxt = org.json.JSONObject.quote(tr.getText() == null ? "" : tr.getText());
+                                                      runOnUiThread(() -> getBridge().getWebView().evaluateJavascript(
+                                                          "if(window['" + cb + "']) window['" + cb + "'](true," + safeUrl + "," + safeTxt + ");", null));
+                                                  })
+                                                  .addOnFailureListener(e -> {
+                                                      String safeUrl = org.json.JSONObject.quote(dataUrl);
+                                                      runOnUiThread(() -> getBridge().getWebView().evaluateJavascript(
+                                                          "if(window['" + cb + "']) window['" + cb + "'](true," + safeUrl + ",'');", null));
+                                                  });
+                                          } else {
+                                              String safeUrl = org.json.JSONObject.quote(dataUrl);
+                                              runOnUiThread(() -> getBridge().getWebView().evaluateJavascript(
+                                                  "if(window['" + cb + "']) window['" + cb + "'](true," + safeUrl + ",'');", null));
+                                          }
+                                      } catch (Exception e) {
+                                          String safeErr = org.json.JSONObject.quote(e.getMessage() == null ? "Erreur lecture image" : e.getMessage());
+                                          runOnUiThread(() -> getBridge().getWebView().evaluateJavascript(
+                                              "if(window['" + cb + "']) window['" + cb + "'](false," + safeErr + ",'');", null));
+                                      }
+                                  }).start();
+                                  return;
+                              }
+                          }
+                          runOnUiThread(() -> getBridge().getWebView().evaluateJavascript(
+                              "if(window['" + cb + "']) window['" + cb + "'](false,'cancelled','');", null));
+                      }
+                  );
+              }
+
               @Override
               public void onStart() {
                   super.onStart();
@@ -92,11 +155,8 @@ jobs:
                       @android.webkit.JavascriptInterface
                       public void setSecureScreen(final boolean enable) {
                           runOnUiThread(() -> {
-                              if (enable) {
-                                  getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
-                              } else {
-                                  getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
-                              }
+                              if (enable) getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
+                              else getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
                           });
                       }
 
@@ -114,6 +174,39 @@ jobs:
                               } catch (Exception ignored) {}
                           });
                       }
+
+                      @android.webkit.JavascriptInterface
+                      public void scanDocument(final String callbackName) {
+                          runOnUiThread(() -> {
+                              try {
+                                  pendingScanCallback = callbackName;
+                                  com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions opts =
+                                      new com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions.Builder()
+                                          .setGalleryImportAllowed(true)
+                                          .setPageLimit(1)
+                                          .setResultFormats(com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions.RESULT_FORMAT_JPEG)
+                                          .setScannerMode(com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions.SCANNER_MODE_FULL)
+                                          .build();
+                                  com.google.mlkit.vision.documentscanner.GmsDocumentScanning.getClient(opts)
+                                      .getStartScanIntent(MainActivity.this)
+                                      .addOnSuccessListener(intentSender -> {
+                                          docScanLauncher.launch(new androidx.activity.result.IntentSenderRequest.Builder(intentSender).build());
+                                      })
+                                      .addOnFailureListener(e -> {
+                                          pendingScanCallback = null;
+                                          String safe = org.json.JSONObject.quote(e.getMessage() == null ? "Scanner indisponible" : e.getMessage());
+                                          getBridge().getWebView().evaluateJavascript(
+                                              "if(window['" + callbackName + "']) window['" + callbackName + "'](false," + safe + ",'');", null);
+                                      });
+                              } catch (Exception e) {
+                                  pendingScanCallback = null;
+                                  String safe = org.json.JSONObject.quote(e.getMessage() == null ? "Erreur scanner" : e.getMessage());
+                                  getBridge().getWebView().evaluateJavascript(
+                                      "if(window['" + callbackName + "']) window['" + callbackName + "'](false," + safe + ",'');", null);
+                              }
+                          });
+                      }
+
                       @android.webkit.JavascriptInterface
                       public void recognizeText(final String dataUrl, final String callbackName) {
                           new Thread(() -> {
@@ -147,11 +240,10 @@ jobs:
                               }
                           }).start();
                       }
-
                   }, "BMSpendSecure");
               }
           }"""
-          )
+          code = code.replace("public class MainActivity extends BridgeActivity {}", new_class)
           with open(main_path, "w", encoding="utf-8") as f:
               f.write(code)
           PYEOF
@@ -177,10 +269,10 @@ jobs:
             ./gradlew assembleDebug --no-daemon
           fi
 
-      - name: Publier l'APK BM-SPEND v5.3.1
+      - name: Publier l'APK BM-SPEND v5.4
         uses: actions/upload-artifact@v4
         with:
-          name: BM-SPEND-Android-v5.3.1-APK
+          name: BM-SPEND-Android-v5.4-APK
           path: |
             android/app/build/outputs/apk/release/app-release.apk
             android/app/build/outputs/apk/debug/app-debug.apk
