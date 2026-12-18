@@ -701,7 +701,7 @@ function openReceiptSimplePreview(dataUrl, { onRescan, onDelete } = {}) {
       </div>
       <div style="display:flex;gap:8px;margin-top:12px;">
         ${onDelete ? `<button type="button" class="btn btn-danger" style="flex:1;" id="rp-del">${icon('Trash2', 16)} Supprimer</button>` : ''}
-        ${onRescan ? `<button type="button" class="btn btn-secondary" style="flex:1.2;" id="rp-rescan">${icon('Camera', 16)} Re-scanner</button>` : ''}
+        ${onRescan ? `<button type="button" class="btn btn-secondary" style="flex:1.2;" id="rp-rescan">${icon('ScanTicket', 16)} Re-scanner</button>` : ''}
         <button type="button" class="btn btn-primary" style="flex:1;" id="rp-ok">Fermer</button>
       </div>
     </div>
@@ -1393,7 +1393,8 @@ function openExpenseModal(opts = {}) {
   const editExp = opts.expense || null;
   const dupExp = !editExp ? (opts.duplicateFrom || null) : null;
   const isEdit = !!editExp;
-  const activeAdvances = state.advances.filter((a) => a.status !== 'regularisee' && a.status !== 'archivee');
+  const isAdvActive = (a) => !a.archived && a.status !== 'regularisee' && a.status !== 'archivee';
+  const activeAdvances = state.advances.filter(isAdvActive);
   if (activeAdvances.length === 0 && !isEdit) {
     confirmAction('Aucune avance active', 'Vous devez d’abord créer une avance active pour y rattacher une dépense. Voulez-vous créer une avance maintenant ?', () => openAdvanceModal(), false);
     return;
@@ -1430,7 +1431,9 @@ function openExpenseModal(opts = {}) {
     return 10 + (c.order || 50);
   };
   const orderedCats = [...state.categories].sort((a, b) => _catRank(a) - _catRank(b));
-  const advOpts = (isEdit ? state.advances : activeAdvances).map((a) => ({ value: a.id, label: `N° ${a.reference}` }));
+  const editCurrentAdv = isEdit ? state.advances.find((a) => a.id === editExp.advanceId && !isAdvActive(a)) : null;
+  const selectableAdvances = editCurrentAdv ? [editCurrentAdv, ...activeAdvances] : activeAdvances;
+  const advOpts = selectableAdvances.map((a) => ({ value: a.id, label: isAdvActive(a) ? `N° ${a.reference}` : `N° ${a.reference} (archivée)` }));
   const advInitObj = advOpts.find((o) => o.value === defaultAdvId) || advOpts[0] || { value: '', label: 'Aucune avance' };
   const initClientVal = isEdit ? (editExp.clientName || '') : (dupExp ? (dupExp.clientName || '') : (draft ? draft.clientName || '' : ''));
   const clientOpts = [{ value: '', label: 'Aucun client' }, ...clientNames.map((n) => ({ value: n, label: n }))];
@@ -1447,7 +1450,7 @@ function openExpenseModal(opts = {}) {
       </div>
       <div class="nd-scan-chip ${tempAttachments.length > 0 ? 'has-file' : ''}" id="nd-scan-chip">
         <input type="file" accept="image/*" capture="environment" id="exp-cam-top" class="file-overlay-input" aria-label="Scanner le justificatif" />
-        ${icon('Camera', 20)}
+        ${icon('ScanTicket', 21)}
         <span id="nd-scan-lbl">${tempAttachments.length > 0 ? 'Ticket ✓' : 'Scanner'}</span>
       </div>
     </div>

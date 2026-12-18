@@ -171,7 +171,7 @@ function renderHome() {
         <span>Nouvelle dépense</span>
       </button>
       <button type="button" class="bm-action-tile" id="home-quick-scan">
-        <span class="bm-tile-ico" style="background:rgba(56,189,248,0.16);color:#38BDF8;">${icon('Camera', 19)}</span>
+        <span class="bm-tile-ico" style="background:rgba(56,189,248,0.16);color:#38BDF8;">${icon('ScanTicket', 20)}</span>
         <span>Scanner un ticket</span>
       </button>
     </div>
@@ -1060,7 +1060,7 @@ function bindEvents() {
             </button>
             <div style="height:1px;background:var(--border);margin:0 16px;"></div>
             <button type="button" class="set-row" id="qa-scan-exp" style="width:100%;text-align:left;padding:14px 16px;">
-              <span class="set-ico" style="background:rgba(56,189,248,0.16);color:#38BDF8;border-radius:12px;">${icon('Camera', 19)}</span>
+              <span class="set-ico" style="background:rgba(56,189,248,0.16);color:#38BDF8;border-radius:12px;">${icon('ScanTicket', 20)}</span>
               <span class="set-txt"><span class="set-title" style="font-size:15px;font-weight:700;">Scanner un ticket</span></span>
             </button>
           </div>
