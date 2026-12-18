@@ -294,28 +294,45 @@ function parseOcrText(text) {
     if (!r.ok && r.error) result.warnings.push(r.error);
     return r.ok ? r.cents / 100 : NaN;
   };
-  const NUM_PAT = '-?(?:\\d{1,3}(?:[\\s.]\\d{3})+(?:[.,]\\d{1,3})?|\\d{1,7}(?:[.,]\\d{1,3})?)(?!\\d|[.,]\\d)';
-  const cleanLines = lines.filter((l) => !/(?:TOTAL\s*H\.?T\.?|MONTANT\s*H\.?T\.?|SOUS[-\s]*TOTAL|\bT\.?V\.?A\.?\b|TAUX\s*TVA|\bREMISE\b|MONNAIE\s*RENDUE|MONTANT\s*RE[CÇ]U|ENCAISSER|ENCAISSEMENT|\bRENDU\b|\bCHANGE\b|PRIX\s*UNITAIRE|QUANTIT[EÉ]|\bQTE\b|\bICE\b|\bCNSS\b|\bPATENTE\b|\bTERMINAL\b|\bTICKET\b|\bTRANS\b|FID[EÉ]LIT[EÉ]|\bIF\s*:)/i.test(l));
+  const NUM_PAT = '-?(?:\\d{1,3}(?:[ \\t.]\\d{3})+(?:[.,]\\d{1,3})?|\\d{1,7}(?:[.,]\\d{1,3})?)(?!\\d|[.,]\\d)';
+  const stripDatesAndTimes = (s) => String(s || '')
+    .replace(/\b\d{1,2}[\/\-.]\d{1,2}[\/\-.](?:20)?\d{2}\b/g, ' | ')
+    .replace(/\b\d{4}[\/\-.]\d{1,2}[\/\-.]\d{1,2}\b/g, ' | ')
+    .replace(/\b\d{1,2}:\d{2}(?::\d{2})?\b/g, ' | ');
+  const cleanLines = lines
+    .filter((l) => !/(?:TOTAL\s*H\.?T\.?|MONTANT\s*H\.?T\.?|SOUS[-\s]*TOTAL|\bT\.?V\.?A\.?\b|TAUX\s*TVA|\bREMISE\b|MONNAIE\s*RENDUE|MONTANT\s*RE[CÇ]U|ENCAISSER|ENCAISSEMENT|\bRENDU\b|\bCHANGE\b|PRIX\s*UNITAIRE|QUANTIT[EÉ]|\bQTE\b|\bICE\b|\bCNSS\b|\bPATENTE\b|\bTERMINAL\b|\bTICKET\b|\bTRANS\b|FID[EÉ]LIT[EÉ]|\bIF\s*:)/i.test(l))
+    .map(stripDatesAndTimes);
   const cleanText = cleanLines.join('\n');
 
   // 1) Prioritize TTC / NET A PAYER / MONTANT A PAYER / GRAND TOTAL (preserving negative sign for credit notes)
   const ttcRe = new RegExp(`(?:TOTAL\\s*TTC|NET\\s*[AÀ]\\s*PAYER|MONTANT\\s*[AÀ]\\s*PAYER|TOTAL\\s*[AÀ]\\s*PAYER|TOTAL\\s*GENERAL|GRAND\\s*TOTAL|AMOUNT\\s*DUE|\\bTTC\\b)[^-\\d]{0,20}(${NUM_PAT})`, 'i');
-  const ttcMatch = cleanText.match(ttcRe) || text.match(ttcRe);
+  const ttcMatch = cleanText.match(ttcRe) || stripDatesAndTimes(text).match(ttcRe);
   if (ttcMatch) {
     const val = parseOcrNum(ttcMatch[1], true);
     if (Number.isFinite(val) && val !== 0) result.amount = val.toFixed(2);
   }
   if (!result.amount && result.warnings.length === 0) {
-    const totRe = new RegExp(`(?:\\bTOTAL\\b(?!\\s*H\.?T)|\\bMONTANT\\b(?!\\s*H\.?T)|\\bSOMME\\b|\\bAVANCE\\b)[^-\\d]{0,20}(${NUM_PAT})`, 'i');
-    const totalMatch = cleanText.match(totRe);
-    if (totalMatch) {
-      const val = parseOcrNum(totalMatch[1], true);
-      if (Number.isFinite(val) && val !== 0) result.amount = val.toFixed(2);
+    const totLine = cleanLines.find((l) => /(?:\bTOTAL\b(?!\s*H\.?T)|\bMONTANT\b(?!\s*H\.?T)|\bSOMME\b|\bAVANCE\b|اجمال[ىي])/i.test(l));
+    if (totLine) {
+      const decLineRe = /(-?(?:\d{1,3}(?:[ \t.]\d{3})+[.,]\d{1,3}|\d{1,7}[.,]\d{1,3}))(?!\d)/g;
+      const decOnLine = [...totLine.matchAll(decLineRe)]
+        .map((m) => parseOcrNum(m[1], true))
+        .filter((n) => Number.isFinite(n) && n !== 0);
+      if (decOnLine.length > 0) {
+        result.amount = decOnLine[decOnLine.length - 1].toFixed(2);
+      } else {
+        const totRe = new RegExp(`(?:\\bTOTAL\\b(?!\\s*H\\.?T)|\\bMONTANT\\b(?!\\s*H\\.?T)|\\bSOMME\\b|\\bAVANCE\\b)[^-\\d]{0,20}(${NUM_PAT})`, 'i');
+        const totalMatch = cleanText.match(totRe);
+        if (totalMatch) {
+          const val = parseOcrNum(totalMatch[1], true);
+          if (Number.isFinite(val) && val !== 0) result.amount = val.toFixed(2);
+        }
+      }
     }
   }
   // 2) Explicit currency amount (prefer last non-HT/non-unit-price currency line)
   if (!result.amount && result.warnings.length === 0) {
-    const curRe = new RegExp(`(${NUM_PAT})\\s*(?:DHS?|MAD)\\b`, 'gi');
+    const curRe = new RegExp(`(${NUM_PAT})[ \\t]*(?:DHS?|MAD)\\b`, 'gi');
     const curMatches = [...cleanText.matchAll(curRe)]
       .map((m) => parseOcrNum(m[1], true))
       .filter((n) => Number.isFinite(n) && n !== 0);
@@ -337,8 +354,16 @@ function parseOcrText(text) {
     }
   }
 
-  // Date extraction: YYYY-MM-DD, DD/MM/YYYY, DD-MM-YYYY, DD.MM.YY, or DD/MM (current year)
-  const isoDateMatch = text.match(/\b(20\d{2})[\/\-.](\d{1,2})[\/\-.](\d{1,2})\b/);
+  // Date extraction: labeled French "Date : DD-MM-YYYY" first, then ISO YYYY-MM-DD, then DD/MM/YYYY, DD.MM.YY, or DD/MM
+  const labeledFrDateMatch = text.match(/\bDATE\s*:?\s*(\d{1,2})[\/\-.](\d{1,2})[\/\-.]((?:20)?\d{2})\b/i);
+  if (labeledFrDateMatch) {
+    const dd = parseInt(labeledFrDateMatch[1], 10);
+    const mm = parseInt(labeledFrDateMatch[2], 10);
+    const yyyy = labeledFrDateMatch[3].length === 2 ? `20${labeledFrDateMatch[3]}` : labeledFrDateMatch[3];
+    const candidateIso = `${yyyy}-${String(mm).padStart(2, '0')}-${String(dd).padStart(2, '0')}`;
+    if (isValidISODate(candidateIso)) result.date = candidateIso;
+  }
+  const isoDateMatch = !result.date ? text.match(/\b(20\d{2})[\/\-.](\d{1,2})[\/\-.](\d{1,2})\b/) : null;
   if (isoDateMatch) {
     const candidateIso = `${isoDateMatch[1]}-${String(parseInt(isoDateMatch[2], 10)).padStart(2, '0')}-${String(parseInt(isoDateMatch[3], 10)).padStart(2, '0')}`;
     if (isValidISODate(candidateIso)) result.date = candidateIso;
@@ -365,14 +390,14 @@ function parseOcrText(text) {
   }
 
   const upper = text.toUpperCase();
-  if (/\b(?:RESTAURANT|RESTARURANT|CAFE|CAFÉ|SNACK|TACOS|REPAS|DEJEUNER|DÉJEUNER|DINER|DÎNER|BOISSON|CHOCOLAT|BRASSERIE|PIZZERIA|BURGER|FRIES|DINEIN|DINE\s+IN|SANDWICH|PAIN\s+SUISSE|PATISSERIE|PÂTISSERIE|BOULANGERIE|SUR\s+PLACE|AIR\s+DE\s+REPOS|ESPRESSO|MIEL|AMLOU|ATAY)\b/.test(upper)) result.categoryId = 'cat_repas';
+  if (/\b(?:RESTAURANT|RESTARURANT|CAFE|CAFÉ|SNACK|TACOS|REPAS|DEJEUNER|DÉJEUNER|DINER|DÎNER|BOISSON|CHOCOLAT|BRASSERIE|PIZZERIA|BURGER|FRIES|DINEIN|DINE\s+IN|SANDWICH|PAIN\s+SUISSE|PATISSERIE|PÂTISSERIE|BOULANGERIE|SUR\s+PLACE|AIR\s+DE\s+REPOS|ESPRESSO|MIEL|AMLOU|ATAY|FOOD\s*&\s*DRINK|POMME\s+DE\s+PAIN|CR[EÊ]PE|BOISSONS?|GAZEUSE|PINA\s+COLADA|MENU\s+FERMIER|TARTE|POTATOES|OULM[EÈ]S|SPRITE|COKE|COCA[-\s]*COLA|FRITES|CHICKEN|GLOVO|LA\s+PAUSE)\b/.test(upper)) result.categoryId = 'cat_repas';
   else if (/\b(?:SHELL|AFRIQUIA|TOTALENERGIES|TOTAL\s+ENERGIES|STATION\s+TOTAL|WINXO|OLA\s+ENERGY|STATION\s+OLA|PETROM|ZIZ|GASOIL|ESSENCE|CARBURANT|DIESEL|FUELSAVE|POMPE)\b/.test(upper)) result.categoryId = 'cat_carburant';
   else if (/\b(?:HOTEL|HÔTEL|IBIS|RIAD|CHAMBRE|NUITEE|HEBERGEMENT)\b/.test(upper)) result.categoryId = 'cat_hotel';
   else if (/\b(?:ADM|PEAGE|PÉAGE|JAWAZ|GARE\s+DE\s+PEAGE)\b/.test(upper) || (/\bAUTOROUTE\b/.test(upper) && !/AIR\s+DE\s+REPOS/i.test(upper))) result.categoryId = 'cat_peage';
   else if (/\b(?:PARKING|STATIONNEMENT)\b/.test(upper)) result.categoryId = 'cat_parking';
-  else if (/\b(?:DROGUISTE|QUINCAILLERIE|BRICOLAGE|MATERIEL|PIECES)\b/.test(upper)) result.categoryId = 'cat_pieces';
+  else if (/\b(?:DROGUISTE|QUINCAILLERIE|BRICOLAGE|BRICOMA|MATERIEL|PIECES|GANTS?|NITRILE|PROTECTION)\b/.test(upper)) result.categoryId = 'cat_pieces';
 
-  const cities = ['Ait Melloul', 'Agadir', 'Rabat', 'Casablanca', 'Bouznika', 'Taroudant', 'Marrakech', 'Tanger', 'Fès', 'Meknès', 'Oujda', 'Kénitra', 'Safi', 'El Jadida', 'Settat', 'Berrechid', 'Mohammedia', 'Témara', 'Salé', 'Nador', 'Tétouan', 'Beni Mellal', 'Guelmim', 'Laâyoune', 'Dakhla', 'Ouarzazate', 'Essaouira', 'Tiznit'];
+  const cities = ['Ait Melloul', 'Agadir', 'Rabat', 'Casablanca', 'Bouznika', 'Taroudant', 'Marrakech', 'Tanger', 'Fès', 'Meknès', 'Oujda', 'Kénitra', 'Safi', 'El Jadida', 'Settat', 'Berrechid', 'Mohammedia', 'Témara', 'Salé', 'Nador', 'Tétouan', 'Beni Mellal', 'Guelmim', 'Laâyoune', 'Dakhla', 'Ouarzazate', 'Essaouira', 'Tiznit', 'Larache', 'Benguerir', 'Ben Guerir'];
   const upperNoSpace = upper.replace(/\s+/g, '');
   for (const c of cities) {
     const norm = c.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase();
@@ -659,6 +684,37 @@ async function launchLiveCamera(onCapture) {
   } catch (err) {
     toast('Accès caméra refusé ou bloqué par cet aperçu. Fonctionne dans Chrome/PWA.', 'warn');
   }
+}
+
+function openReceiptSimplePreview(dataUrl, { onRescan, onDelete } = {}) {
+  const ov = document.createElement('div');
+  ov.className = 'modal-backdrop';
+  ov.style.zIndex = '90';
+  ov.innerHTML = `
+    <div class="modal-sheet" style="max-height:92vh;display:flex;flex-direction:column;">
+      <div class="modal-header" style="margin-bottom:10px;">
+        <strong>Aperçu du justificatif</strong>
+        <button type="button" class="icon-btn" id="rp-close" aria-label="Fermer">${icon('X', 18)}</button>
+      </div>
+      <div style="flex:1;min-height:0;overflow:auto;display:flex;align-items:center;justify-content:center;background:#000;border-radius:16px;padding:8px;">
+        <img src="${esc(safeMediaSrc(dataUrl))}" alt="Justificatif" style="max-width:100%;max-height:62vh;object-fit:contain;border-radius:8px;" />
+      </div>
+      <div style="display:flex;gap:8px;margin-top:12px;">
+        ${onDelete ? `<button type="button" class="btn btn-danger" style="flex:1;" id="rp-del">${icon('Trash2', 16)} Supprimer</button>` : ''}
+        ${onRescan ? `<button type="button" class="btn btn-secondary" style="flex:1.2;" id="rp-rescan">${icon('Camera', 16)} Re-scanner</button>` : ''}
+        <button type="button" class="btn btn-primary" style="flex:1;" id="rp-ok">Fermer</button>
+      </div>
+    </div>
+  `;
+  document.body.appendChild(ov);
+  const close = () => ov.remove();
+  ov.querySelector('#rp-close').onclick = close;
+  ov.querySelector('#rp-ok').onclick = close;
+  ov.onclick = (e) => { if (e.target === ov) close(); };
+  const delBtn = ov.querySelector('#rp-del');
+  if (delBtn) delBtn.onclick = () => { close(); onDelete(); };
+  const rescanBtn = ov.querySelector('#rp-rescan');
+  if (rescanBtn) rescanBtn.onclick = () => { close(); onRescan(); };
 }
 
 function openPhotoEditorModal(initialDataUrl, { onConfirm, onRetake }) {
@@ -1210,9 +1266,9 @@ function openAdvanceModal(editAdvance = null) {
         const i = parseInt(el.getAttribute('data-adv-att'), 10);
         const att = advAttachments[i];
         if (att && att.mimeType !== 'application/pdf') {
-          openPhotoEditorModal(att.dataUrl, {
-            onConfirm: (cropped) => { att.dataUrl = cropped; renderAdvThumbs(); runAdvAutoOcr(cropped); },
-            onRetake: () => { advAttachments.splice(i, 1); renderAdvThumbs(); document.getElementById('adv-cam-top').click(); }
+          openReceiptSimplePreview(att.dataUrl, {
+            onRescan: () => { advAttachments.splice(i, 1); renderAdvThumbs(); document.getElementById('adv-cam-top').click(); },
+            onDelete: () => { advAttachments.splice(i, 1); renderAdvThumbs(); }
           });
         }
       };
@@ -1645,9 +1701,9 @@ function openExpenseModal(opts = {}) {
         const i = parseInt(item.getAttribute('data-idx'), 10);
         const att = tempAttachments[i];
         if (att && att.mimeType !== 'application/pdf') {
-          openPhotoEditorModal(att.dataUrl, {
-            onConfirm: (cropped) => { att.dataUrl = cropped; renderThumbs(); saveDraft(); },
-            onRetake: () => { tempAttachments.splice(i, 1); renderThumbs(); document.getElementById('exp-cam-top').click(); }
+          openReceiptSimplePreview(att.dataUrl, {
+            onRescan: () => { tempAttachments.splice(i, 1); renderThumbs(); saveDraft(); triggerNativeDocScan(); },
+            onDelete: () => { tempAttachments.splice(i, 1); renderThumbs(); saveDraft(); }
           });
         }
       };
