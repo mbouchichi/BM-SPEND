@@ -1,4 +1,5 @@
 node_modules/
 android/
-*.keystore
 *.jks
+*.keystore
+.DS_Store
