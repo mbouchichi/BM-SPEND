@@ -1457,21 +1457,16 @@ function openExpenseModal(opts = {}) {
   const isEdit = !!editExp;
   const isAdvActive = (a) => !a.archived && a.status !== 'regularisee' && a.status !== 'archivee';
   const activeAdvances = state.advances.filter(isAdvActive);
-  if (activeAdvances.length === 0 && !isEdit) {
-    confirmAction('Aucune avance active', 'Vous devez d’abord créer une avance active pour y rattacher une dépense. Voulez-vous créer une avance maintenant ?', () => openAdvanceModal(), false);
-    return;
-  }
+  // Expenses can now be created even without an active advance ('Sans avance')
 
   const draft = (!isEdit && !dupExp) ? state.drafts.find((d) => d.id === 'draft_expense') : null;
   let tempAttachments = isEdit
     ? state.attachments.filter((a) => a.expenseId === editExp.id).map((a) => ({ ...a }))
     : (draft && draft.attachments ? [...draft.attachments] : []);
 
-  const defaultAdvId = opts.advanceId
-    || (isEdit ? editExp.advanceId : (dupExp ? dupExp.advanceId : null))
-    || (draft ? draft.advanceId : null)
-    || state.settings.preferences.defaultAdvanceId
-    || (activeAdvances[0] ? activeAdvances[0].id : '');
+  const defaultAdvId = opts.advanceId !== undefined && opts.advanceId !== null
+    ? opts.advanceId
+    : (isEdit ? (editExp.advanceId || '') : (dupExp ? (dupExp.advanceId || '') : (draft && draft.advanceId !== undefined ? draft.advanceId : (activeAdvances[0] ? activeAdvances[0].id : ''))));
 
   let selectedCatId = isEdit ? editExp.categoryId : (dupExp ? dupExp.categoryId : (draft ? draft.categoryId : (state.settings.preferences.favoriteCategoryId || 'cat_carburant')));
   const initMarkedNoReceipt = isEdit ? (editExp.markedNoReceipt === true || editExp.docStatus === 'sans_justificatif') : (draft ? (draft.markedNoReceipt === true || draft.docStatus === 'sans_justificatif') : false);
@@ -1495,8 +1490,11 @@ function openExpenseModal(opts = {}) {
   const orderedCats = [...state.categories].sort((a, b) => _catRank(a) - _catRank(b));
   const editCurrentAdv = isEdit ? state.advances.find((a) => a.id === editExp.advanceId && !isAdvActive(a)) : null;
   const selectableAdvances = editCurrentAdv ? [editCurrentAdv, ...activeAdvances] : activeAdvances;
-  const advOpts = selectableAdvances.map((a) => ({ value: a.id, label: isAdvActive(a) ? `N° ${a.reference}` : `N° ${a.reference} (archivée)` }));
-  const advInitObj = advOpts.find((o) => o.value === defaultAdvId) || advOpts[0] || { value: '', label: 'Aucune avance' };
+  const advOpts = [
+    ...selectableAdvances.map((a) => ({ value: a.id, label: isAdvActive(a) ? `N° ${a.reference}` : `N° ${a.reference} (archivée)` })),
+    { value: '', label: 'Sans avance (à affecter)' }
+  ];
+  const advInitObj = advOpts.find((o) => o.value === defaultAdvId) || { value: '', label: 'Sans avance (à affecter)' };
   const initClientVal = isEdit ? (editExp.clientName || '') : (dupExp ? (dupExp.clientName || '') : (draft ? draft.clientName || '' : ''));
   const clientOpts = [{ value: '', label: 'Aucun client' }, ...clientNames.map((n) => ({ value: n, label: n }))];
   const initPayVal = (isEdit ? editExp.paymentMode : (dupExp ? dupExp.paymentMode : (draft ? draft.paymentMode : ''))) || paymentModes[0];
@@ -1993,8 +1991,8 @@ function openExpenseModal(opts = {}) {
     const reason = document.getElementById('exp-no-receipt-reason').value.trim();
     const adminStatus = 'acceptee';
 
-    if (!advanceId || !isValidISODate(date) || amountCents <= 0) {
-      toast('Veuillez saisir un montant positif valide, une avance et une date valide.', 'err');
+    if (!isValidISODate(date) || amountCents <= 0) {
+      toast('Veuillez saisir un montant positif valide et une date valide.', 'err');
       return;
     }
 

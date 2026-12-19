@@ -959,7 +959,14 @@ function openPdfPreviewModal(blob, filename, previewHtml = null) {
     <button class="btn btn-secondary" id="pdf-open-btn" style="flex:1;">${icon('Printer', 16)} Ouvrir</button>
     <button class="btn btn-primary" id="pdf-dl-btn" style="flex:2;">${icon('Download', 16)} Télécharger / Partager</button>
   `);
-  document.getElementById('pdf-open-btn').onclick = () => window.open(url, '_blank');
+  document.getElementById('pdf-open-btn').onclick = () => {
+    const cap = (typeof window !== 'undefined' && window.Capacitor) ? window.Capacitor : null;
+    if (cap && cap.isNativePlatform && cap.isNativePlatform()) {
+      deliverBlob(blob, filename, `Ouvrir / Imprimer — ${filename}`);
+    } else {
+      window.open(url, '_blank');
+    }
+  };
   document.getElementById('pdf-dl-btn').onclick = () => deliverBlob(blob, filename, filename);
 }
 

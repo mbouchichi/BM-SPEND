@@ -187,6 +187,26 @@ function renderHome() {
         <div class="tabular" style="font-size:16px;font-weight:750;color:#F87171;margin-top:3px;">${formatMAD(Math.max(0, FinanceEngine.computePersonalPool(state).remainingOwedCents || 0))}</div>
       </div>
     </div>
+    ${(() => {
+      const uaList = (state.expenses || []).filter((e) => !e.advanceId);
+      if (uaList.length === 0) return '';
+      const uaSum = uaList.reduce((s, e) => s + (e.amountCents || 0), 0);
+      return `
+      <button type="button" class="bm-pending-btn" id="home-pending-btn">
+        <span class="bm-pending-ico">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+          <span class="bm-pending-cnt">${uaList.length}</span>
+        </span>
+        <span class="bm-pending-mid">
+          <div class="bm-pending-title">Dépenses sans avance</div>
+          <div class="bm-pending-sub">${uaList.length} dépense${uaList.length > 1 ? 's' : ''} à affecter</div>
+        </span>
+        <span class="bm-pending-right">
+          <span class="bm-pending-amt tabular">${formatMAD(uaSum)}</span>
+          <span class="bm-pending-chev">›</span>
+        </span>
+      </button>`;
+    })()}
 
     <div style="display:flex;align-items:center;justify-content:space-between;margin:14px 0 8px;">
       <span class="set-sec-label" id="bm-recent-title" style="margin:0;">Dernières dépenses${mainAdv ? ` • N° ${esc(mainAdv.reference)}` : ''}</span>
@@ -197,7 +217,7 @@ function renderHome() {
         <div class="list-row" data-open-exp="${esc(e.id)}" style="cursor:pointer;">
           <div style="min-width:0;">
             <div style="font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(getCategory(e.categoryId).name)}${e.clientName ? ` · ${esc(e.clientName)}` : ''}</div>
-            <div class="small muted">${formatDateFR(e.date)}${e.btNumber ? ` · ${esc(e.btNumber)}` : ''}</div>
+            <div class="small muted">${formatDateFR(e.date)}${e.btNumber ? ` · ${esc(e.btNumber)}` : ''}${!e.advanceId ? '<span class="bm-unassigned-tag">Sans avance</span>' : ''}</div>
           </div>
           <div class="tabular" style="font-weight:700;">${formatMAD(e.amountCents)}</div>
         </div>
@@ -1080,6 +1100,7 @@ function bindEvents() {
     openExpenseModal({ ...(adv ? { advanceId: adv.id } : {}), autoScan: true });
   });
   bindClick('home-new-adv-btn', () => openAdvanceModal());
+  bindClick('home-pending-btn', () => openUnassignedExpensesModal());
   const track = document.getElementById('bm-card-track');
   if (track) {
     // Keep current card scrolled when re-rendering
@@ -2054,3 +2075,127 @@ loadState().then(() => {
 }).catch((err) => {
   document.getElementById('app').innerHTML = `<div class="app-shell"><div class="card"><h2>Erreur de base de données</h2><p>${esc(err.message)}</p></div></div>`;
 });
+
+/* === v5.5 Dépenses sans avance modal & reassignment === */
+async function assignExpensesToAdvance(expIds, targetAdvId) {
+  const adv = state.advances.find((a) => a.id === targetAdvId);
+  if (!adv || !expIds || expIds.length === 0) return;
+  const t = nowIso();
+  const idSet = new Set(expIds);
+  const targetExps = state.expenses.filter((e) => idSet.has(e.id));
+  if (targetExps.length === 0) return;
+
+  await BMDB.atomic(['expenses', 'attachments', 'transactions', 'auditLogs'], (s) => {
+    targetExps.forEach((exp) => {
+      const updated = { ...exp, advanceId: adv.id, updatedAt: t };
+      s.expenses.put(updated);
+      state.attachments.filter((att) => att.expenseId === exp.id).forEach((att) => {
+        s.attachments.put({ ...att, advanceId: adv.id, updatedAt: t });
+      });
+      state.transactions.filter((tx) => tx.expenseId === exp.id).forEach((tx) => {
+        s.transactions.put({ ...tx, advanceId: adv.id, updatedAt: t });
+      });
+    });
+    s.auditLogs.put({
+      id: uid('log'), entityType: 'advance', entityId: adv.id,
+      action: 'assign_unassigned', summary: `${targetExps.length} dépense(s) affectée(s) à N° ${adv.reference}`,
+      createdAt: t
+    });
+  });
+  await loadState();
+  if (typeof markDriveDirty === 'function') markDriveDirty();
+  toast(`${targetExps.length} dépense${targetExps.length > 1 ? 's' : ''} affectée${targetExps.length > 1 ? 's' : ''} à N° ${adv.reference}.`, 'ok');
+  closeModal();
+  render();
+}
+
+function promptAssignUnassigned(expIds) {
+  const activeAdvs = state.advances.filter((a) => !a.archived && a.status !== 'regularisee' && a.status !== 'archivee');
+  if (activeAdvs.length === 0) {
+    confirmAction(
+      'Aucune avance en cours',
+      'Créez d’abord une avance en cours pour y affecter ces dépenses. Voulez-vous en créer une maintenant ?',
+      () => openAdvanceModal(),
+      false
+    );
+    return;
+  }
+  if (activeAdvs.length === 1) {
+    const a = activeAdvs[0];
+    confirmAction(
+      `Affecter à N° ${a.reference}`,
+      `Transférer ${expIds.length} dépense${expIds.length > 1 ? 's' : ''} vers l’avance N° ${a.reference} ?`,
+      () => assignExpensesToAdvance(expIds, a.id),
+      false
+    );
+    return;
+  }
+  showModal('Choisir une avance', `
+    <p class="small muted" style="margin:0 0 10px;">Sélectionnez l’avance en cours qui recevra ${expIds.length} dépense${expIds.length > 1 ? 's' : ''} :</p>
+    <div style="display:flex;flex-direction:column;gap:8px;">
+      ${activeAdvs.map((a) => {
+        const sm = FinanceEngine.computeAdvanceSummary(a.id, state);
+        return `<button type="button" class="bm-ua-row" data-pick-adv="${esc(a.id)}" style="width:100%;cursor:pointer;text-align:left;margin:0;">
+          <div>
+            <div style="font-weight:700;font-size:14px;">N° ${esc(a.reference)}</div>
+            <div class="small muted">${esc(a.mission || a.clientName || 'Avance en cours')}</div>
+          </div>
+          <div class="tabular" style="font-weight:700;color:#60A5FA;">${formatMAD(sm ? sm.balanceCents : 0)}</div>
+        </button>`;
+      }).join('')}
+    </div>
+  `, `<button type="button" class="btn btn-secondary btn-block" id="ua-pick-back">Retour</button>`);
+  document.getElementById('ua-pick-back').onclick = () => openUnassignedExpensesModal();
+  document.querySelectorAll('[data-pick-adv]').forEach((btn) => {
+    btn.onclick = () => assignExpensesToAdvance(expIds, btn.getAttribute('data-pick-adv'));
+  });
+}
+
+function openUnassignedExpensesModal() {
+  const uaList = (state.expenses || [])
+    .filter((e) => !e.advanceId)
+    .sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.createdAt || '').localeCompare(a.createdAt || ''));
+  if (uaList.length === 0) {
+    toast('Aucune dépense sans avance en attente.', 'ok');
+    return;
+  }
+  const totalCents = uaList.reduce((s, e) => s + (e.amountCents || 0), 0);
+  showModal('Dépenses sans avance', `
+    <div class="bm-ua-sum">
+      <div>
+        <div class="small muted">${uaList.length} dépense${uaList.length > 1 ? 's' : ''} en attente</div>
+        <div class="tabular" style="font-size:17px;font-weight:800;margin-top:2px;">${formatMAD(totalCents)}</div>
+      </div>
+      <span class="bm-ua-pill">Dans « À récupérer »</span>
+    </div>
+    <div style="max-height:50vh;overflow-y:auto;">
+      ${uaList.map((e) => `
+        <div class="bm-ua-row">
+          <div style="min-width:0;cursor:pointer;" data-ua-edit="${esc(e.id)}">
+            <div style="font-weight:700;font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(getCategory(e.categoryId).name)}${e.clientName ? ` · ${esc(e.clientName)}` : ''}</div>
+            <div class="small muted">${formatDateFR(e.date)}${e.location ? ` · ${esc(e.location)}` : ''}</div>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
+            <span class="tabular" style="font-weight:800;font-size:13px;">${formatMAD(e.amountCents)}</span>
+            <button type="button" class="bm-ua-assign" data-ua-assign="${esc(e.id)}">Affecter</button>
+          </div>
+        </div>
+      `).join('')}
+    </div>
+  `, `
+    <button type="button" class="btn btn-secondary" style="flex:1;" data-close-modal="1">Fermer</button>
+    <button type="button" class="btn btn-primary" style="flex:1.6;" id="ua-assign-all">Tout affecter</button>
+  `);
+  document.querySelectorAll('[data-ua-assign]').forEach((btn) => {
+    btn.onclick = () => promptAssignUnassigned([btn.getAttribute('data-ua-assign')]);
+  });
+  document.querySelectorAll('[data-ua-edit]').forEach((el) => {
+    el.onclick = () => {
+      const exp = state.expenses.find((x) => x.id === el.getAttribute('data-ua-edit'));
+      if (exp) openExpenseModal({ expense: exp });
+    };
+  });
+  const allBtn = document.getElementById('ua-assign-all');
+  if (allBtn) allBtn.onclick = () => promptAssignUnassigned(uaList.map((e) => e.id));
+  document.querySelectorAll('[data-close-modal]').forEach((b) => { b.onclick = closeModal; });
+}

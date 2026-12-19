@@ -94,7 +94,7 @@ function formatDateFR(isoDate) {
   if (parts.length !== 3) return isoDate;
   return `${parts[2]}/${parts[1]}/${parts[0]}`;
 }
-const APP_VERSION = '5.4';
+const APP_VERSION = '5.5';
 const SCHEMA_VERSION = 2;
 const MAX_CENTS = 10000000000; // 100 000 000 MAD
 

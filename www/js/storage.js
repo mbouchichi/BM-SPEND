@@ -297,10 +297,14 @@ const FinanceEngine = {
       .filter((t) => t.type === 'remboursement_societe')
       .sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.createdAt || '').localeCompare(a.createdAt || ''));
     const reimbursedByCompanyCents = reimbursements.reduce((sum, t) => sum + (t.amountCents || 0), 0);
-    const remainingOwedCents = advancedByMeCents - reimbursedByCompanyCents;
+    const unassignedExpenses = (state.expenses || []).filter((e) => !e.advanceId);
+    const unassignedCents = unassignedExpenses.reduce((sum, e) => sum + (e.amountCents || 0), 0);
+    const remainingOwedCents = (advancedByMeCents - reimbursedByCompanyCents) + unassignedCents;
     return {
       advancedByMeCents,
       reimbursedByCompanyCents,
+      unassignedCents,
+      unassignedCount: unassignedExpenses.length,
       remainingOwedCents,
       sources,
       reimbursements
