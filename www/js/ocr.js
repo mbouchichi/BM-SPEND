@@ -304,12 +304,49 @@ function parseOcrText(text) {
     .map(stripDatesAndTimes);
   const cleanText = cleanLines.join('\n');
 
-  // 1) Prioritize TTC / NET A PAYER / MONTANT A PAYER / GRAND TOTAL (preserving negative sign for credit notes)
-  const ttcRe = new RegExp(`(?:TOTAL\\s*TTC|NET\\s*[AÀ]\\s*PAYER|MONTANT\\s*[AÀ]\\s*PAYER|TOTAL\\s*[AÀ]\\s*PAYER|TOTAL\\s*GENERAL|GRAND\\s*TOTAL|AMOUNT\\s*DUE|\\bTTC\\b)[^-\\d]{0,20}(${NUM_PAT})`, 'i');
+  // 1) Prioritize TTC / T.T.C / NET A PAYER / MONTANT A PAYER / GRAND TOTAL (preserving negative sign for credit notes)
+  const ttcRe = new RegExp(`(?:(?:TOTAL|MONTANT|NET)\\s*\\(?T\\.?T\\.?C\\.?\\)?|NET\\s*[AÀ]\\s*PAYER|MONTANT\\s*[AÀ]\\s*PAYER|TOTAL\\s*[AÀ]\\s*PAYER|TOTAL\\s*GENERAL|GRAND\\s*TOTAL|AMOUNT\\s*DUE|\\bT\\.?T\\.?C\\.?\\b)[^-\\d\\n]{0,20}(${NUM_PAT})`, 'i');
   const ttcMatch = cleanText.match(ttcRe) || stripDatesAndTimes(text).match(ttcRe);
   if (ttcMatch) {
     const val = parseOcrNum(ttcMatch[1], true);
     if (Number.isFinite(val) && val !== 0) result.amount = val.toFixed(2);
+  }
+  // 1b) Moroccan BL / Facture horizontal TTC table: "Montant (H.T) | Taux T.V.A. | Montant T.V.A. | Montant T.T.C" with values on following line(s)
+  if (!result.amount) {
+    const ttcHeaderIdx = lines.findIndex((l) => /\bT\.?T\.?C\.?\b/i.test(l));
+    if (ttcHeaderIdx !== -1) {
+      const decTokRe = /(-?(?:\d{1,3}(?:[ \t.]\d{3})+[.,]\d{1,3}|\d{1,7}[.,]\d{2,3}))(?!\d|\s*%)/g;
+      const footerRe = /(?:\bCAPITAL\b|\bICE\b|\bCNSS\b|\bPATENTE\b|\bR\.?C\.?\b|\bI\.?F\.?\b|\bRIB\b|\bBMCE\b|\bATTIJARI\b|\bBCP\b|\bT[EÉ]L\b|\bFAX\b|MERCI|ARR[EÊ]T[EÉ])/i;
+      const rawAfter = lines[ttcHeaderIdx].replace(/^.*\bT\.?T\.?C\.?\b/i, '');
+      const sameLineNums = [...stripDatesAndTimes(rawAfter).matchAll(decTokRe)]
+        .map((m) => parseOcrNum(m[1], true))
+        .filter((n) => Number.isFinite(n) && n !== 0);
+      if (sameLineNums.length > 0) {
+        result.amount = sameLineNums[sameLineNums.length - 1].toFixed(2);
+      } else {
+        const nextCandidates = [];
+        for (let i = ttcHeaderIdx + 1; i < Math.min(lines.length, ttcHeaderIdx + 6); i++) {
+          const ln = lines[i];
+          if (footerRe.test(ln)) break;
+          // Strip percentage tokens like "20 %" or "20%"
+          const lnNoPct = stripDatesAndTimes(ln).replace(/\b\d{1,2}(?:[.,]\d+)?\s*%/g, ' ');
+          const nums = [...lnNoPct.matchAll(decTokRe)]
+            .map((m) => parseOcrNum(m[1], true))
+            .filter((n) => Number.isFinite(n) && n !== 0);
+          if (nums.length > 0) {
+            nextCandidates.push(...nums);
+            // If a single row holds 3+ values (HT, TVA, TTC), last value is TTC — stop immediately
+            if (nums.length >= 2) {
+              result.amount = nums[nums.length - 1].toFixed(2);
+              break;
+            }
+          }
+        }
+        if (!result.amount && nextCandidates.length > 0) {
+          result.amount = Math.max(...nextCandidates).toFixed(2);
+        }
+      }
+    }
   }
   if (!result.amount && result.warnings.length === 0) {
     const totLine = cleanLines.find((l) => /(?:\bTOTAL\b(?!\s*H\.?T)|\bMONTANT\b(?!\s*H\.?T)|\bSOMME\b|\bAVANCE\b|اجمال[ىي])/i.test(l));
@@ -343,7 +380,10 @@ function parseOcrText(text) {
     const noCashText = cleanLines.filter((l) => !/^(?:CASH|ESP[EÈ]CES?)\b/i.test(l)).join('\n') || cleanText;
     const decRe = new RegExp(`(-?(?:\\d{1,3}(?:[\\s.]\\d{3})+[.,]\\d{1,3}|\\d{1,7}[.,]\\d{2,3}))(?!\\d)`, 'g');
     const nums = [...noCashText.matchAll(decRe)].map((m) => parseOcrNum(m[1], true)).filter((n) => Number.isFinite(n) && n !== 0);
-    if (nums.length > 0) result.amount = nums[nums.length - 1].toFixed(2);
+    if (nums.length > 0) {
+      const posNums = nums.filter((n) => n > 0 && n < 50000);
+      result.amount = (posNums.length > 0 ? Math.max(...posNums) : nums[nums.length - 1]).toFixed(2);
+    }
   }
   // 4) French written amount fallback (e.g. "Cinq mille Dirhams")
   if (!result.amount) {
@@ -389,15 +429,37 @@ function parseOcrText(text) {
     }
   }
 
+  if (!result.date) {
+    const months = {
+      JAN: 1, JANV: 1, JANVIER: 1,
+      FEB: 2, FEV: 2, 'FÉV': 2, FEVRIER: 2, 'FÉVRIER': 2,
+      MAR: 3, MARS: 3,
+      APR: 4, AVR: 4, AVRIL: 4,
+      MAY: 5, MAI: 5,
+      JUN: 6, JUIN: 6,
+      JUL: 7, JUIL: 7, JUILLET: 7,
+      AUG: 8, AOU: 8, 'AOÛ': 8, AOUT: 8, 'AOÛT': 8,
+      SEP: 9, SEPT: 9, SEPTEMBRE: 9,
+      OCT: 10, OCTOBRE: 10,
+      NOV: 11, NOVEMBRE: 11,
+      DEC: 12, 'DÉC': 12, DECEMBRE: 12, 'DÉCEMBRE': 12,
+    };
+    const mDate = text.toUpperCase().match(/\b(\d{1,2})\s+([A-ZÉÛ]{3,9})\.?\s+(20\d{2})\b/);
+    if (mDate && months[mDate[2]]) {
+      const candidateIso = `${mDate[3]}-${String(months[mDate[2]]).padStart(2, '0')}-${String(parseInt(mDate[1], 10)).padStart(2, '0')}`;
+      if (isValidISODate(candidateIso)) result.date = candidateIso;
+    }
+  }
+
   const upper = text.toUpperCase();
-  if (/\b(?:RESTAURANT|RESTARURANT|CAFE|CAFÉ|SNACK|TACOS|REPAS|DEJEUNER|DÉJEUNER|DINER|DÎNER|BOISSON|CHOCOLAT|BRASSERIE|PIZZERIA|BURGER|FRIES|DINEIN|DINE\s+IN|SANDWICH|PAIN\s+SUISSE|PATISSERIE|PÂTISSERIE|BOULANGERIE|SUR\s+PLACE|AIR\s+DE\s+REPOS|ESPRESSO|MIEL|AMLOU|ATAY|FOOD\s*&\s*DRINK|POMME\s+DE\s+PAIN|CR[EÊ]PE|BOISSONS?|GAZEUSE|PINA\s+COLADA|MENU\s+FERMIER|TARTE|POTATOES|OULM[EÈ]S|SPRITE|COKE|COCA[-\s]*COLA|FRITES|CHICKEN|GLOVO|LA\s+PAUSE)\b/.test(upper)) result.categoryId = 'cat_repas';
+  if (/\b(?:RESTAURANT|RESTARURANT|CAFE|CAFÉ|SNACK|TACOS|REPAS|DEJEUNER|DÉJEUNER|DINER|DÎNER|BOISSON|CHOCOLAT|BRASSERIE|PIZZERIA|BURGER|FRIES|DINEIN|DINE\s+IN|SANDWICH|PAIN\s+SUISSE|PATISSERIE|PÂTISSERIE|BOULANGERIE|SUR\s+PLACE|AIR\s+DE\s+REPOS|ESPRESSO|MIEL|AMLOU|ATAY|FOOD\s*&\s*DRINK|POMME\s+DE\s+PAIN|CR[EÊ]PE|BOISSONS?|GAZEUSE|PINA\s+COLADA|MENU\s+FERMIER|TARTE|POTATOES|OULM[EÈ]S|SPRITE|COKE|COCA[-\s]*COLA|FRITES|CHICKEN|GLOVO|LA\s+PAUSE|RESTAUTRANT|COUSCOUS|POULET|TAJINE|EAU\s+MIN[EÉ]RALE|TABLE\s*:)\b/.test(upper)) result.categoryId = 'cat_repas';
   else if (/\b(?:SHELL|AFRIQUIA|TOTALENERGIES|TOTAL\s+ENERGIES|STATION\s+TOTAL|WINXO|OLA\s+ENERGY|STATION\s+OLA|PETROM|ZIZ|GASOIL|ESSENCE|CARBURANT|DIESEL|FUELSAVE|POMPE)\b/.test(upper)) result.categoryId = 'cat_carburant';
   else if (/\b(?:HOTEL|HÔTEL|IBIS|RIAD|CHAMBRE|NUITEE|HEBERGEMENT)\b/.test(upper)) result.categoryId = 'cat_hotel';
   else if (/\b(?:ADM|PEAGE|PÉAGE|JAWAZ|GARE\s+DE\s+PEAGE)\b/.test(upper) || (/\bAUTOROUTE\b/.test(upper) && !/AIR\s+DE\s+REPOS/i.test(upper))) result.categoryId = 'cat_peage';
   else if (/\b(?:PARKING|STATIONNEMENT)\b/.test(upper)) result.categoryId = 'cat_parking';
-  else if (/\b(?:DROGUISTE|QUINCAILLERIE|BRICOLAGE|BRICOMA|MATERIEL|PIECES|GANTS?|NITRILE|PROTECTION)\b/.test(upper)) result.categoryId = 'cat_pieces';
+  else if (/\b(?:DROGUISTE|QUINCAILLERIE|BRICOLAGE|BRICOMA|MATERIEL|PIECES|GANTS?|NITRILE|PROTECTION|ELECTRIQUE|ÉLECTRIQUE|FOURNITURE|RELAIS|DISJONCTEUR|CABLE|CÂBLE|LUMI[EÈ]RE)\b/.test(upper)) result.categoryId = 'cat_pieces';
 
-  const cities = ['Ait Melloul', 'Agadir', 'Rabat', 'Casablanca', 'Bouznika', 'Taroudant', 'Marrakech', 'Tanger', 'Fès', 'Meknès', 'Oujda', 'Kénitra', 'Safi', 'El Jadida', 'Settat', 'Berrechid', 'Mohammedia', 'Témara', 'Salé', 'Nador', 'Tétouan', 'Beni Mellal', 'Guelmim', 'Laâyoune', 'Dakhla', 'Ouarzazate', 'Essaouira', 'Tiznit', 'Larache', 'Benguerir', 'Ben Guerir'];
+  const cities = ['Ait Melloul', 'Agadir', 'Rabat', 'Casablanca', 'Bouznika', 'Taroudant', 'Marrakech', 'Tanger', 'Fès', 'Meknès', 'Oujda', 'Kénitra', 'Safi', 'El Jadida', 'Settat', 'Berrechid', 'Mohammedia', 'Témara', 'Salé', 'Nador', 'Tétouan', 'Beni Mellal', 'Guelmim', 'Laâyoune', 'Dakhla', 'Ouarzazate', 'Essaouira', 'Tiznit', 'Larache', 'Benguerir', 'Ben Guerir', 'Biougra'];
   const upperNoSpace = upper.replace(/\s+/g, '');
   for (const c of cities) {
     const norm = c.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase();
