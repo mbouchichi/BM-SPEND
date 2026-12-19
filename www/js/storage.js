@@ -443,19 +443,26 @@ const FinanceEngine = {
       });
     }
 
-    // Backup reminder
-    const lastBackup = state.backupHistory[0];
+    // Backup reminder (considers both local backups and Google Drive sync)
+    const lastLocalTs = (state.backupHistory && state.backupHistory[0] && state.backupHistory[0].createdAt)
+      ? new Date(state.backupHistory[0].createdAt).getTime() : 0;
+    const lastDriveRaw = state.settings && state.settings.drive && state.settings.drive.lastSyncAt;
+    const lastDriveTs = lastDriveRaw ? new Date(lastDriveRaw).getTime() : 0;
+    const latestBackupTs = Math.max(
+      Number.isFinite(lastLocalTs) ? lastLocalTs : 0,
+      Number.isFinite(lastDriveTs) ? lastDriveTs : 0
+    );
     const reminderDays = state.settings.preferences.backupReminderDays || 7;
     if (state.advances.length > 0 || state.expenses.length > 0) {
-      if (!lastBackup) {
+      if (!latestBackupTs) {
         alerts.push({
           type: 'info',
           title: 'Aucune sauvegarde effectuée',
-          text: 'Pensez à exporter une sauvegarde complète de vos données.',
+          text: 'Pensez à sauvegarder vos données sur Google Drive ou en local.',
           action: () => openBackupModal()
         });
       } else {
-        const ageDays = (Date.now() - new Date(lastBackup.createdAt).getTime()) / 86400000;
+        const ageDays = (Date.now() - latestBackupTs) / 86400000;
         if (ageDays > reminderDays) {
           alerts.push({
             type: 'warning',
