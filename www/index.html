@@ -1076,6 +1076,77 @@
   .bm-action-tile:active { transform: scale(0.97); }
   .bm-tile-ico { width: 36px; height: 36px; border-radius: 12px; display: grid; place-items: center; }
 
+  /* === v5.6 Rapports page (compact, zero-duplication) === */
+  .rep-seg {
+    display: grid; grid-template-columns: repeat(5, 1fr); gap: 5px; margin: 8px 0 11px;
+  }
+  .rep-seg button {
+    border-radius: 999px; padding: 7px 2px; font-size: 11px; font-weight: 650;
+    cursor: pointer; white-space: nowrap; transition: all 140ms ease;
+    background: var(--bg-card); border: 1px solid var(--border); color: var(--text-muted);
+  }
+  .rep-seg button.active {
+    background: rgba(94,114,235,0.18); border-color: #5E72EB; color: #FFFFFF;
+  }
+  :root[data-theme="light"] .rep-seg button.active {
+    background: rgba(94,114,235,0.12); color: #1E293B;
+  }
+  .rep-range-bar {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 8px;
+    background: var(--bg-card); border: 1px solid rgba(94,114,235,0.34);
+    border-radius: 14px; padding: 9px 10px; margin-bottom: 11px;
+  }
+  .rep-range-bar label {
+    display: block; font-size: 10.5px; font-weight: 650; color: var(--text-muted); margin-bottom: 4px;
+  }
+  .rep-kpi-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; margin-bottom: 12px; }
+  .rep-kpi-card {
+    background: var(--bg-card); border: 1px solid var(--border); border-radius: 15px;
+    padding: 11px 12px; text-align: left; cursor: pointer; width: 100%; color: var(--text);
+  }
+  .rep-kpi-k { font-size: 11px; color: var(--text-muted); margin-bottom: 4px; }
+  .rep-kpi-v { font-size: 16px; font-weight: 800; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
+  .rep-kpi-sub { font-size: 10.5px; color: var(--text-muted); margin-top: 2px; }
+  .rep-donut-wrap { display: flex; align-items: center; gap: 12px; }
+  .rep-donut-box { width: 108px; height: 108px; flex-shrink: 0; position: relative; }
+  .rep-donut-center {
+    position: absolute; inset: 0; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; pointer-events: none;
+  }
+  .rep-donut-center strong { font-size: 13px; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1.1; }
+  .rep-donut-center span { font-size: 9.5px; color: var(--text-muted); margin-top: 2px; }
+  .rep-legend { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 7px; }
+  .rep-leg-row { display: flex; align-items: center; gap: 6px; font-size: 12px; }
+  .rep-leg-dot { width: 8px; height: 8px; border-radius: 3px; flex-shrink: 0; }
+  .rep-leg-name { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+  .rep-leg-pct { font-size: 10.5px; color: var(--text-muted); font-variant-numeric: tabular-nums; width: 36px; text-align: right; flex-shrink: 0; }
+  .rep-leg-amt { font-weight: 750; font-variant-numeric: tabular-nums; white-space: nowrap; flex-shrink: 0; }
+  .rep-bars { display: flex; align-items: flex-end; justify-content: space-around; height: 126px; padding-top: 16px; gap: 4px; }
+  .rep-bar-col { display: flex; flex-direction: column; align-items: center; gap: 5px; flex: 1; max-width: 60px; cursor: pointer; }
+  .rep-bar-val { font-size: 10px; font-weight: 750; font-variant-numeric: tabular-nums; color: var(--text); white-space: nowrap; }
+  .rep-bar-fill {
+    width: 30px; border-radius: 8px 8px 4px 4px;
+    background: linear-gradient(180deg, #6C8CFF, #4F5FD6);
+    transition: opacity 140ms ease, transform 140ms ease;
+  }
+  .rep-bar-col.selected .rep-bar-fill {
+    background: linear-gradient(180deg, #38BDF8, #5E72EB);
+    box-shadow: 0 0 14px rgba(56,189,248,0.35);
+  }
+  .rep-bar-lbl { font-size: 11px; color: var(--text-muted); font-weight: 600; }
+  .rep-month-detail {
+    margin-top: 10px; padding-top: 9px; border-top: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    font-size: 11.5px; color: var(--text-muted); flex-wrap: wrap;
+  }
+  .rep-month-detail strong { color: var(--text); }
+  .rep-cli-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 8px 0; border-bottom: 1px solid var(--border);
+  }
+  .rep-cli-row:first-child { padding-top: 0; }
+  .rep-cli-row:last-child { border-bottom: none; padding-bottom: 0; }
+
   /* === v5.5 Dépenses sans avance indicator button & modal === */
   .bm-pending-btn {
     width: 100%;
