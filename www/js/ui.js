@@ -409,116 +409,235 @@ function renderAdvanceDetail() {
 
 function renderReports() {
   const period = state.routeParams.period || 'all';
+  const selAdvId = (state.routeParams.advanceId || '').trim();
+  const selAdv = selAdvId ? (state.advances.find((a) => a.id === selAdvId) || null) : null;
   const now = new Date();
+  const todayStr = todayISO();
+  const curMonth = todayStr.slice(0, 7);
+  const d3m = new Date(now.getFullYear(), now.getMonth() - 2, 1);
+  const start3m = `${d3m.getFullYear()}-${String(d3m.getMonth() + 1).padStart(2, '0')}-01`;
+  const rangeFrom = state.routeParams.dateFrom || start3m;
+  const rangeTo = state.routeParams.dateTo || todayStr;
+
   const filtered = state.expenses.filter((e) => {
-    if (period === 'today') return e.date === todayISO();
-    if (period === 'month') return e.date.slice(0, 7) === todayISO().slice(0, 7);
-    if (period === 'year') return e.date.slice(0, 4) === String(now.getFullYear());
+    const dt = e.date || '';
+    if (period === 'adv' && selAdv) return e.advanceId === selAdv.id;
+    if (period === 'month') return dt.slice(0, 7) === curMonth;
+    if (period === '3m') return dt >= start3m && dt <= todayStr;
+    if (period === 'range') return dt >= rangeFrom && dt <= rangeTo;
+    if (selAdv) return e.advanceId === selAdv.id;
     return true;
   });
 
-  const totalExp = filtered.reduce((s, e) => s + e.amountCents, 0);
+  const totalExp = filtered.reduce((s, e) => s + (e.amountCents || 0), 0);
+  const pool = FinanceEngine.computePersonalPool(state);
+  const owed = Math.max(0, pool.remainingOwedCents || 0);
+  const toReturn = state.advances
+    .filter((a) => !a.archived && a.status !== 'regularisee' && a.status !== 'archivee')
+    .reduce((sum, a) => {
+      const s = FinanceEngine.computeAdvanceSummary(a.id, state);
+      return sum + (s && s.balanceCents > 0 ? s.balanceCents : 0);
+    }, 0);
+
+  // Category aggregation for single clean donut
   const byCat = {};
   filtered.forEach((e) => {
     const c = getCategory(e.categoryId);
-    byCat[c.name] = (byCat[c.name] || 0) + e.amountCents;
+    byCat[c.name] = (byCat[c.name] || 0) + (e.amountCents || 0);
   });
   const slices = Object.entries(byCat).map(([label, value]) => ({ label, value })).sort((a, b) => b.value - a.value);
-  const barColors = ['#34D399', '#60A5FA', '#A78BFA', '#38BDF8', '#94A3B8', '#22C55E', '#F472B6'];
+  const donutColors = ['#34D399', '#60A5FA', '#A78BFA', '#38BDF8', '#94A3B8', '#22C55E', '#F472B6'];
+  const circ = 2 * Math.PI * 14;
+  let offset = 0;
+  const donutCircles = slices.map((s, idx) => {
+    const frac = totalExp > 0 ? (s.value / totalExp) : 0;
+    const dash = frac * circ;
+    const curOff = offset;
+    offset += dash;
+    return `<circle cx="18" cy="18" r="14" fill="none" stroke="${donutColors[idx % donutColors.length]}" stroke-width="5.2" stroke-dasharray="${dash.toFixed(2)} ${circ.toFixed(2)}" stroke-dashoffset="${(-curOff).toFixed(2)}" transform="rotate(-90 18 18)" />`;
+  }).join('');
+  const shortAmt = (cents) => {
+    const v = Math.round(cents / 100);
+    return v.toLocaleString('fr-FR');
+  };
+  const compactK = (cents) => {
+    const v = cents / 100;
+    if (v >= 1000) return `${(v / 1000).toFixed(1).replace('.', ',')}k`;
+    return `${Math.round(v)}`;
+  };
 
+  // Monthly aggregation (last 6 months with readable French short names)
+  const frMonths = ['Janv.', 'Févr.', 'Mars', 'Avr.', 'Mai', 'Juin', 'Juil.', 'Août', 'Sept.', 'Oct.', 'Nov.', 'Déc.'];
+  const frMonthsLong = ['Janvier', 'Février', 'Mars', 'Avril', 'Mai', 'Juin', 'Juillet', 'Août', 'Septembre', 'Octobre', 'Novembre', 'Décembre'];
   const byMonth = {};
   filtered.forEach((e) => {
-    const m = e.date.slice(0, 7);
-    byMonth[m] = (byMonth[m] || 0) + e.amountCents;
+    const m = (e.date || '').slice(0, 7);
+    if (!m || m.length < 7) return;
+    if (!byMonth[m]) byMonth[m] = { key: m, value: 0, count: 0, cats: {} };
+    byMonth[m].value += (e.amountCents || 0);
+    byMonth[m].count += 1;
+    const cn = getCategory(e.categoryId).name;
+    byMonth[m].cats[cn] = (byMonth[m].cats[cn] || 0) + (e.amountCents || 0);
   });
-  const bars = Object.entries(byMonth).sort().slice(-6).map(([m, value]) => ({ label: m.slice(5) + '/' + m.slice(2, 4), value }));
+  const monthBars = Object.values(byMonth).sort((a, b) => a.key.localeCompare(b.key)).slice(-6);
+  const maxBar = monthBars.reduce((mx, b) => Math.max(mx, b.value), 1);
+  const selMonthKey = (state.routeParams.selMonth && byMonth[state.routeParams.selMonth])
+    ? state.routeParams.selMonth
+    : (monthBars.length > 0 ? monthBars[monthBars.length - 1].key : '');
+  const selMonthObj = selMonthKey ? byMonth[selMonthKey] : null;
+  const selTopCat = selMonthObj ? Object.entries(selMonthObj.cats).sort((a, b) => b[1] - a[1])[0] : null;
+
+  // Client aggregation
+  const byCli = {};
+  filtered.forEach((e) => {
+    const nm = (e.clientName || '').trim() || 'Sans client';
+    if (!byCli[nm]) byCli[nm] = { name: nm, value: 0, count: 0, lastDate: e.date || '' };
+    byCli[nm].value += (e.amountCents || 0);
+    byCli[nm].count += 1;
+    if ((e.date || '') > byCli[nm].lastDate) byCli[nm].lastDate = e.date || '';
+  });
+  const topClients = Object.values(byCli).sort((a, b) => {
+    if (a.name === 'Sans client') return 1;
+    if (b.name === 'Sans client') return -1;
+    return b.value - a.value;
+  }).slice(0, 6);
 
   return `
     ${renderHeader()}
-    <h1 class="page-title">Rapports et statistiques</h1>
-    <div class="pills-row" style="margin-top:8px;align-items:center;">
-      <button type="button" class="pill" id="rep-period-sheet-btn" aria-label="Choisir la période">
-        ${icon('SlidersHorizontal', 14)}
-      </button>
-      ${[['all', 'Toutes'], ['today', 'Aujourd’hui'], ['month', 'Ce mois'], ['year', 'Cette année']].map(([k, l]) => `
-        <button class="pill ${period === k ? 'active' : ''}" data-rep-period="${k}">${l}</button>
+    <h1 class="page-title" style="margin-bottom:4px;">Rapports</h1>
+
+    <div class="rep-seg">
+      ${[['all', 'Tout'], ['month', 'Ce mois'], ['3m', '3 mois'], ['range', 'Période'], ['adv', 'Avance']].map(([k, l]) => `
+        <button type="button" class="${period === k ? 'active' : ''}" data-rep-period="${k}">${l}</button>
       `).join('')}
     </div>
 
-    <div class="balance-hero tabular" style="font-size:30px;margin:6px 0 16px;">${formatMAD(totalExp)}</div>
+    ${period === 'range' ? `
+      <div class="rep-range-bar" id="rep-range-bar">
+        <div>
+          <label>Du</label>
+          ${renderCustomDateInput('rep-date-from', rangeFrom)}
+        </div>
+        <div>
+          <label>Au</label>
+          ${renderCustomDateInput('rep-date-to', rangeTo)}
+        </div>
+      </div>
+    ` : ''}
 
-    <div style="margin-bottom:18px;">
-      ${slices.length === 0 ? '<div class="card card-compact small muted">Aucune dépense sur cette période.</div>' : slices.map((s, i) => {
-        const pct = totalExp > 0 ? Math.max(4, Math.round((s.value / totalExp) * 100)) : 0;
-        return `
-          <div class="cat-bar-row">
-            <div class="cat-bar-top"><span>${esc(s.label)}</span><strong class="tabular">${formatMAD(s.value)}</strong></div>
-            <div class="cat-bar-track"><div class="cat-bar-fill" style="width:${pct}%;background:${barColors[i % barColors.length]};"></div></div>
-          </div>
-        `;
-      }).join('')}
+    <div class="rep-kpi-grid">
+      <button type="button" class="rep-kpi-card" id="rep-open-receivables">
+        <div class="rep-kpi-k">À récupérer</div>
+        <div class="rep-kpi-v" style="color:#F87171;">${formatMAD(owed)}</div>
+        <div class="rep-kpi-sub">${pool.unassignedCount > 0 ? `Dont ${pool.unassignedCount} sans avance` : 'Société + sans avance'}</div>
+      </button>
+      <button type="button" class="rep-kpi-card" id="rep-open-advances">
+        <div class="rep-kpi-k">À restituer</div>
+        <div class="rep-kpi-v" style="color:#60A5FA;">${formatMAD(toReturn)}</div>
+        <div class="rep-kpi-sub">Solde avances actives</div>
+      </button>
     </div>
 
-    <button class="settings-row" id="rep-open-receivables" style="margin-bottom:8px;">
-      <span class="settings-row-left" style="flex:1;min-width:0;">${icon('Wallet', 20)}<span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">À récupérer de la société</span></span>
-      <span style="display:flex;align-items:center;gap:8px;white-space:nowrap;flex-shrink:0;">
-        ${(() => {
-          const owed = FinanceEngine.computePersonalPool(state).remainingOwedCents;
-          const col = owed > 0 ? 'var(--warning)' : (owed < 0 ? 'var(--error)' : 'var(--accent)');
-          return `<strong class="tabular" style="font-size:14px;color:${col};">${formatMAD(owed)}</strong>`;
-        })()}
-        ${icon('ChevronRight', 18)}
-      </span>
-    </button>
-    <button class="settings-row" id="rep-open-advances" style="margin-bottom:14px;">
-      <span class="settings-row-left" style="flex:1;min-width:0;">${icon('ArrowLeftRight', 20)}<span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">À restituer à la société</span></span>
-      <span style="display:flex;align-items:center;gap:8px;white-space:nowrap;flex-shrink:0;">
-        ${(() => {
-          const toReturn = state.advances
-            .filter((a) => a.status !== 'regularisee' && a.status !== 'archivee')
-            .reduce((sum, a) => {
-              const s = FinanceEngine.computeAdvanceSummary(a.id, state);
-              return sum + (s && s.balanceCents > 0 ? s.balanceCents : 0);
-            }, 0);
-          const col = toReturn > 0 ? 'var(--warning)' : 'var(--accent)';
-          return `<strong class="tabular" style="font-size:14px;color:${col};">${formatMAD(toReturn)}</strong>`;
-        })()}
-        ${icon('ChevronRight', 18)}
-      </span>
-    </button>
-
-    <div class="card card-compact" style="margin-bottom:14px;">
-      <button type="button" class="settings-row" id="rep-advance-filter" style="margin-bottom:10px;">
-        <span class="settings-row-left" style="flex:1;min-width:0;">${icon('Hash', 20)}<span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Numéro d’avance</span></span>
-        <span style="display:flex;align-items:center;gap:8px;white-space:nowrap;flex-shrink:0;">
-          ${(() => {
-            const selAdv = state.routeParams.advanceId ? state.advances.find((a) => a.id === state.routeParams.advanceId) : null;
-            return selAdv
-              ? `<span class="badge badge-info">N° ${esc(selAdv.reference)}</span>`
-              : `<span class="small muted">Toutes (période)</span>`;
-          })()}
-          ${icon('ChevronRight', 18)}
+    <div class="card card-compact" style="margin-bottom:12px;">
+      <div class="section-title" style="margin:0 0 10px;font-size:14.5px;">Exporter un relevé</div>
+      <button type="button" class="settings-row" id="rep-advance-filter" style="margin-bottom:9px;">
+        <span class="settings-row-left" style="flex:1;min-width:0;">${icon('Hash', 18)}<span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Avance sélectionnée</span></span>
+        <span style="display:flex;align-items:center;gap:6px;white-space:nowrap;flex-shrink:0;">
+          ${selAdv ? `<span class="badge badge-info">N° ${esc(selAdv.reference)}</span>` : `<span class="small muted">Toutes (période)</span>`}
+          ${icon('ChevronRight', 16)}
         </span>
       </button>
-      <button type="button" class="settings-row" id="rep-pdf-official" style="margin-bottom:10px;">
-        <span class="settings-row-left">${icon('ReceiptText', 20)}<span>Relevé de frais (PDF)</span></span>
-        ${icon('ChevronRight', 18)}
+      <button type="button" class="btn btn-primary btn-block" id="rep-pdf-official" style="margin-bottom:8px;min-height:42px;">
+        ${icon('ReceiptText', 17)} Relevé de frais (PDF)
       </button>
       <div class="grid-3">
-        <button type="button" class="btn btn-secondary btn-sm" id="rep-pdf-receipts" style="min-height:42px;white-space:nowrap;">${icon('Images', 16)} Justificatifs</button>
-        <button type="button" class="btn btn-secondary btn-sm" id="rep-xlsx" style="min-height:42px;white-space:nowrap;">${icon('FileSpreadsheet', 16)} Excel</button>
-        <button type="button" class="btn btn-secondary btn-sm" id="rep-csv" style="min-height:42px;white-space:nowrap;">${icon('Download', 16)} CSV</button>
+        <button type="button" class="btn btn-secondary btn-sm" id="rep-pdf-receipts" style="min-height:40px;white-space:nowrap;">${icon('Images', 15)} Justificatifs</button>
+        <button type="button" class="btn btn-secondary btn-sm" id="rep-xlsx" style="min-height:40px;white-space:nowrap;">${icon('FileSpreadsheet', 15)} Excel</button>
+        <button type="button" class="btn btn-secondary btn-sm" id="rep-csv" style="min-height:40px;white-space:nowrap;">${icon('Download', 15)} CSV</button>
       </div>
     </div>
 
-    <div class="card">
-      <h3 class="section-title" style="margin-bottom:12px;">Répartition par catégorie</h3>
-      ${renderPieChartSvg(slices)}
+    <div class="card card-compact" style="margin-bottom:12px;">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
+        <h3 class="section-title" style="margin:0;font-size:14.5px;">Par client</h3>
+        <span class="small muted">Top période</span>
+      </div>
+      ${topClients.length === 0 ? '<div class="small muted" style="text-align:center;padding:8px 0;">Aucune dépense sur cette période.</div>' : topClients.map((cl) => `
+        <div class="rep-cli-row">
+          <div style="min-width:0;">
+            <div style="font-weight:700;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(cl.name)}</div>
+            <div class="small muted">${cl.count} dépense${cl.count > 1 ? 's' : ''}${cl.lastDate ? ` · ${formatDateFR(cl.lastDate).slice(0, 5)} dernier` : ''}</div>
+          </div>
+          <div class="tabular" style="font-weight:800;font-size:13px;white-space:nowrap;">${formatMAD(cl.value)}</div>
+        </div>
+      `).join('')}
     </div>
 
-    <div class="card">
-      <h3 class="section-title" style="margin-bottom:12px;">Dépenses mensuelles</h3>
-      ${renderBarChartSvg(bars)}
+    <div class="card card-compact" style="margin-bottom:12px;">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
+        <h3 class="section-title" style="margin:0;font-size:14.5px;">Répartition par catégorie</h3>
+        <span class="small muted">100 %</span>
+      </div>
+      ${slices.length === 0 ? '<div class="small muted" style="text-align:center;padding:12px 0;">Aucune dépense sur cette période.</div>' : `
+        <div class="rep-donut-wrap">
+          <div class="rep-donut-box">
+            <svg viewBox="0 0 36 36" width="108" height="108">
+              <circle cx="18" cy="18" r="14" fill="none" stroke="rgba(148,163,184,0.12)" stroke-width="5.2" />
+              ${donutCircles}
+            </svg>
+            <div class="rep-donut-center">
+              <strong>${shortAmt(totalExp)}</strong>
+              <span>${filtered.length} ticket${filtered.length > 1 ? 's' : ''}</span>
+            </div>
+          </div>
+          <div class="rep-legend">
+            ${slices.slice(0, 6).map((s, idx) => {
+              const pct = totalExp > 0 ? ((s.value / totalExp) * 100).toFixed(1).replace('.', ',') : '0,0';
+              return `
+                <div class="rep-leg-row">
+                  <span class="rep-leg-dot" style="background:${donutColors[idx % donutColors.length]};"></span>
+                  <span class="rep-leg-name">${esc(s.label)}</span>
+                  <span class="rep-leg-pct">${pct}%</span>
+                  <span class="rep-leg-amt">${shortAmt(s.value)}</span>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        </div>
+      `}
+    </div>
+
+    <div class="card card-compact" style="margin-bottom:12px;">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:4px;">
+        <h3 class="section-title" style="margin:0;font-size:14.5px;">Dépenses mensuelles</h3>
+        <span class="small muted">Cliquez un mois</span>
+      </div>
+      ${monthBars.length === 0 ? '<div class="small muted" style="text-align:center;padding:12px 0;">Aucune donnée mensuelle.</div>' : `
+        <div class="rep-bars">
+          ${monthBars.map((b) => {
+            const h = Math.max(12, Math.round((b.value / maxBar) * 84));
+            const mi = parseInt(b.key.slice(5, 7), 10) - 1;
+            const lbl = frMonths[mi] || b.key.slice(5);
+            return `
+              <div class="rep-bar-col ${b.key === selMonthKey ? 'selected' : ''}" data-rep-month="${esc(b.key)}">
+                <span class="rep-bar-val">${compactK(b.value)}</span>
+                <div class="rep-bar-fill" style="height:${h}px;"></div>
+                <span class="rep-bar-lbl">${lbl}</span>
+              </div>
+            `;
+          }).join('')}
+        </div>
+        ${selMonthObj ? (() => {
+          const mi = parseInt(selMonthObj.key.slice(5, 7), 10) - 1;
+          const topPct = selTopCat && selMonthObj.value > 0 ? Math.round((selTopCat[1] / selMonthObj.value) * 100) : 0;
+          return `
+            <div class="rep-month-detail">
+              <span><strong>${frMonthsLong[mi] || selMonthObj.key} ${selMonthObj.key.slice(0, 4)}</strong> · ${selMonthObj.count} dépense${selMonthObj.count > 1 ? 's' : ''}</span>
+              <span><strong>${formatMAD(selMonthObj.value)}</strong>${selTopCat ? ` (${esc(selTopCat[0])} ${topPct}%)` : ''}</span>
+            </div>
+          `;
+        })() : ''}
+      `}
     </div>
   `;
 }
@@ -1349,7 +1468,39 @@ function bindEvents() {
     });
   }
   document.querySelectorAll('[data-rep-period]').forEach((b) => {
-    b.onclick = () => navigate('reports', { period: b.getAttribute('data-rep-period'), advanceId: state.routeParams.advanceId || '' });
+    b.onclick = () => {
+      const p = b.getAttribute('data-rep-period');
+      if (p === 'adv') {
+        const advBtn = document.getElementById('rep-advance-filter');
+        if (advBtn) advBtn.click();
+        return;
+      }
+      navigate('reports', {
+        period: p,
+        advanceId: p === 'adv' ? (state.routeParams.advanceId || '') : '',
+        dateFrom: state.routeParams.dateFrom || '',
+        dateTo: state.routeParams.dateTo || ''
+      });
+    };
+  });
+  const repRangeBar = document.getElementById('rep-range-bar');
+  if (repRangeBar && typeof initCustomDates === 'function') {
+    initCustomDates(repRangeBar);
+    ['rep-date-from', 'rep-date-to'].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) {
+        el.addEventListener('change', () => {
+          navigate('reports', {
+            period: 'range',
+            dateFrom: document.getElementById('rep-date-from')?.value || '',
+            dateTo: document.getElementById('rep-date-to')?.value || ''
+          });
+        });
+      }
+    });
+  }
+  document.querySelectorAll('[data-rep-month]').forEach((col) => {
+    col.onclick = () => navigate('reports', { ...state.routeParams, selMonth: col.getAttribute('data-rep-month') });
   });
   const getSelectedReportAdvance = () => {
     const advId = (state.routeParams.advanceId || '').trim();
@@ -1363,6 +1514,16 @@ function bindEvents() {
     return state.expenses.filter((e) => {
       if (period === 'today') return e.date === todayISO();
       if (period === 'month') return (e.date || '').slice(0, 7) === todayISO().slice(0, 7);
+      if (period === '3m') {
+        const d = new Date(); d.setMonth(d.getMonth() - 2); d.setDate(1);
+        const s3 = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01`;
+        return (e.date || '') >= s3 && (e.date || '') <= todayISO();
+      }
+      if (period === 'range') {
+        const f = state.routeParams.dateFrom || '';
+        const t = state.routeParams.dateTo || todayISO();
+        return (!f || (e.date || '') >= f) && (!t || (e.date || '') <= t);
+      }
       if (period === 'year') return (e.date || '').slice(0, 4) === String(now.getFullYear());
       return true;
     });
