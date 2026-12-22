@@ -405,6 +405,7 @@ function renderAdvanceDetail() {
 }
 
 function renderReports() {
+  const repTab = state.routeParams.repTab || 'net'; // 'return' | 'recover' | 'net'
   const period = state.routeParams.period || 'all';
   const selAdvId = (state.routeParams.advanceId || '').trim();
   const selAdv = selAdvId ? (state.advances.find((a) => a.id === selAdvId) || null) : null;
@@ -416,6 +417,184 @@ function renderReports() {
   const rangeFrom = state.routeParams.dateFrom || start3m;
   const rangeTo = state.routeParams.dateTo || todayStr;
 
+  // --- Shared balance computations across the 3 tabs ---
+  const pool = FinanceEngine.computePersonalPool(state);
+  const owed = Math.max(0, pool.remainingOwedCents || 0);
+
+  const activeReturnItems = state.advances
+    .filter((a) => !a.archived && a.status !== 'regularisee' && a.status !== 'archivee')
+    .map((a) => ({ adv: a, sum: FinanceEngine.computeAdvanceSummary(a.id, state) }))
+    .filter((x) => x.sum && x.sum.balanceCents > 0)
+    .sort((a, b) => (b.adv.date || '').localeCompare(a.adv.date || ''));
+
+  const toReturn = activeReturnItems.reduce((sum, x) => sum + x.sum.balanceCents, 0);
+
+  const restitutionsList = (state.transactions || [])
+    .filter((t) => t.type === 'restitution')
+    .sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.createdAt || '').localeCompare(a.createdAt || ''));
+  const totalRestitutionsCents = restitutionsList.reduce((sum, t) => sum + (t.amountCents || 0), 0);
+
+  const activeOverdrawnItems = state.advances
+    .filter((a) => !a.archived && a.status !== 'regularisee' && a.status !== 'archivee')
+    .map((a) => ({ adv: a, sum: FinanceEngine.computeAdvanceSummary(a.id, state) }))
+    .filter((x) => x.sum && x.sum.balanceCents < 0)
+    .sort((a, b) => (b.adv.date || '').localeCompare(a.adv.date || ''));
+
+  const recoverSources = [
+    ...pool.sources.map((s) => ({
+      kind: 'closed',
+      advanceId: s.advanceId,
+      reference: s.reference,
+      sub: `Clôturée · ${formatDateFR(s.date)}`,
+      amountCents: s.amountCents
+    })),
+    ...activeOverdrawnItems.map((x) => ({
+      kind: 'active_over',
+      advanceId: x.adv.id,
+      reference: x.adv.reference,
+      sub: `En cours · ${formatDateFR(x.adv.date)}`,
+      amountCents: Math.abs(x.sum.balanceCents)
+    }))
+  ];
+  if (pool.unassignedCount > 0 && pool.unassignedCents > 0) {
+    recoverSources.push({
+      kind: 'unassigned',
+      advanceId: '',
+      reference: `${pool.unassignedCount} dépense${pool.unassignedCount > 1 ? 's' : ''} sans avance`,
+      sub: 'À affecter à une avance',
+      amountCents: pool.unassignedCents
+    });
+  }
+  const returnCount = activeReturnItems.length;
+  const recoverCount = recoverSources.length;
+
+  const tabsHtml = `
+    <div class="bl-tabs" role="tablist" aria-label="Onglets Rapports">
+      <button type="button" class="bl-tab ${repTab === 'return' ? 'active' : ''}" data-rep-tab="return">À restituer (${returnCount})</button>
+      <button type="button" class="bl-tab ${repTab === 'recover' ? 'active' : ''}" data-rep-tab="recover">À récupérer (${recoverCount})</button>
+      <button type="button" class="bl-tab ${repTab === 'net' ? 'active' : ''}" data-rep-tab="net">Bilan net</button>
+    </div>
+  `;
+
+  // --- TAB 1: À restituer ---
+  if (repTab === 'return') {
+    return `
+      ${renderHeader()}
+      <h1 class="page-title" style="margin-bottom:2px;">Rapports</h1>
+      <div class="small muted" style="margin-bottom:2px;">Reliquats d’avances actives à restituer</div>
+      ${tabsHtml}
+
+      <div class="bl-hero">
+        <div class="bl-hero-label">Total à restituer</div>
+        <div class="bl-hero-val" style="color:#60A5FA;">${formatMAD(toReturn)}</div>
+        <div class="bl-mini-grid">
+          <div class="bl-mini-tile">
+            <div class="bl-mini-k">Avances</div>
+            <div class="bl-mini-v">${returnCount}</div>
+          </div>
+          <div class="bl-mini-tile">
+            <div class="bl-mini-k">Restitutions</div>
+            <div class="bl-mini-v">${formatMAD(totalRestitutionsCents)}</div>
+          </div>
+        </div>
+        <button type="button" class="btn btn-primary btn-block" id="rep-pdf-official" style="min-height:44px;">
+          ${icon('ReceiptText', 17)} Générer le relevé PDF
+        </button>
+      </div>
+
+      <div class="bl-sec-title">Reliquats à rendre (${returnCount})</div>
+      <div class="bl-list-card">
+        ${returnCount === 0
+          ? '<div class="bl-empty">Aucun reliquat à restituer.</div>'
+          : activeReturnItems.map(({ adv, sum }) => `
+            <button type="button" class="bl-item" data-rep-open-adv="${esc(adv.id)}">
+              <div class="bl-item-ico blue">${icon('Wallet', 17)}</div>
+              <div style="flex:1;min-width:0;">
+                <div style="font-weight:750;font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Avance #${esc(adv.reference)}</div>
+                <div class="small muted">${esc(adv.clientName || adv.mission || 'En cours')} · ${formatDateFR(adv.date)}</div>
+              </div>
+              <div class="tabular" style="font-weight:800;font-size:13.5px;color:#60A5FA;white-space:nowrap;">${formatMAD(sum.balanceCents)}</div>
+            </button>
+          `).join('')}
+      </div>
+
+      <div class="bl-sec-title">Restitutions enregistrées (${restitutionsList.length})</div>
+      <div class="bl-list-card">
+        ${restitutionsList.length === 0
+          ? '<div class="bl-empty">Aucune restitution enregistrée.</div>'
+          : restitutionsList.slice(0, 12).map((t) => {
+            const adv = state.advances.find((a) => a.id === t.advanceId);
+            return `
+              <div class="bl-item" style="cursor:default;">
+                <div class="bl-item-ico green">${icon('CheckCircle2', 16)}</div>
+                <div style="flex:1;min-width:0;">
+                  <div style="font-weight:700;font-size:13px;">${adv ? `Avance #${esc(adv.reference)}` : 'Restitution'}</div>
+                  <div class="small muted">${formatDateFR(t.date)}${t.mode ? ` · ${esc(t.mode)}` : ''}</div>
+                </div>
+                <div class="tabular" style="font-weight:800;font-size:13px;color:#34D399;white-space:nowrap;">${formatMAD(t.amountCents)}</div>
+              </div>
+            `;
+          }).join('')}
+      </div>
+    `;
+  }
+
+  // --- TAB 2: À récupérer ---
+  if (repTab === 'recover') {
+    return `
+      ${renderHeader()}
+      <h1 class="page-title" style="margin-bottom:2px;">Rapports</h1>
+      <div class="small muted" style="margin-bottom:2px;">Dépassements et dépenses à récupérer</div>
+      ${tabsHtml}
+
+      <div class="bl-hero">
+        <div class="bl-hero-label">Total à récupérer</div>
+        <div class="bl-hero-val" style="color:#F87171;">${formatMAD(owed)}</div>
+        <button type="button" class="btn btn-primary btn-block" id="rep-pdf-official" style="min-height:44px;">
+          ${icon('ReceiptText', 17)} Générer le relevé PDF
+        </button>
+      </div>
+
+      <div class="bl-sec-title">Dépassements à récupérer (${recoverCount})</div>
+      <div class="bl-list-card">
+        ${recoverCount === 0
+          ? '<div class="bl-empty">Aucun dépassement à récupérer.</div>'
+          : recoverSources.map((it) => `
+            <div class="bl-item" ${it.kind !== 'unassigned' ? `data-rep-open-adv="${esc(it.advanceId)}"` : 'data-rep-open-unassigned="1"'}>
+              <div class="bl-item-ico">${icon(it.kind === 'unassigned' ? 'Clock' : 'Wallet', 17)}</div>
+              <div style="flex:1;min-width:0;">
+                <div style="font-weight:750;font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${it.kind === 'unassigned' ? esc(it.reference) : `Avance #${esc(it.reference)}`}</div>
+                <div class="small muted">${esc(it.sub)}</div>
+              </div>
+              <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
+                <span class="tabular" style="font-weight:800;font-size:13px;color:#F87171;white-space:nowrap;">${formatMAD(it.amountCents)}</span>
+                ${it.kind === 'unassigned'
+                  ? `<button type="button" class="bl-item-btn" data-rep-assign-btn="1">Affecter</button>`
+                  : `<button type="button" class="bl-item-btn" data-rep-reimb-btn="1">Rembourser</button>`}
+              </div>
+            </div>
+          `).join('')}
+      </div>
+
+      <div class="bl-sec-title">Remboursements reçus (${pool.reimbursements.length})</div>
+      <div class="bl-list-card">
+        ${pool.reimbursements.length === 0
+          ? '<div class="bl-empty">Aucun remboursement enregistré.</div>'
+          : pool.reimbursements.map((r) => `
+            <div class="bl-item" style="cursor:default;">
+              <div class="bl-item-ico green">${icon('CheckCircle2', 16)}</div>
+              <div style="flex:1;min-width:0;">
+                <div style="font-weight:700;font-size:13px;">${formatDateFR(r.date)} · ${esc(r.mode || 'Virement')}</div>
+                ${r.notes ? `<div class="small muted">${esc(r.notes)}</div>` : ''}
+              </div>
+              <div class="tabular" style="font-weight:800;font-size:13px;color:#34D399;white-space:nowrap;">-${formatMAD(r.amountCents)}</div>
+            </div>
+          `).join('')}
+      </div>
+    `;
+  }
+
+  // --- TAB 3: Bilan net (default — full BM-Spend experience preserved) ---
   const filtered = state.expenses.filter((e) => {
     const dt = e.date || '';
     if (period === 'adv' && selAdv) return e.advanceId === selAdv.id;
@@ -427,16 +606,8 @@ function renderReports() {
   });
 
   const totalExp = filtered.reduce((s, e) => s + (e.amountCents || 0), 0);
-  const pool = FinanceEngine.computePersonalPool(state);
-  const owed = Math.max(0, pool.remainingOwedCents || 0);
-  const toReturn = state.advances
-    .filter((a) => !a.archived && a.status !== 'regularisee' && a.status !== 'archivee')
-    .reduce((sum, a) => {
-      const s = FinanceEngine.computeAdvanceSummary(a.id, state);
-      return sum + (s && s.balanceCents > 0 ? s.balanceCents : 0);
-    }, 0);
 
-  // Category aggregation for single clean donut
+  // Category aggregation for BM-Spend donut
   const byCat = {};
   filtered.forEach((e) => {
     const c = getCategory(e.categoryId);
@@ -453,17 +624,14 @@ function renderReports() {
     offset += dash;
     return `<circle cx="18" cy="18" r="14" fill="none" stroke="${donutColors[idx % donutColors.length]}" stroke-width="5.2" stroke-dasharray="${dash.toFixed(2)} ${circ.toFixed(2)}" stroke-dashoffset="${(-curOff).toFixed(2)}" transform="rotate(-90 18 18)" />`;
   }).join('');
-  const shortAmt = (cents) => {
-    const v = Math.round(cents / 100);
-    return v.toLocaleString('fr-FR');
-  };
+  const shortAmt = (cents) => Math.round(cents / 100).toLocaleString('fr-FR');
   const compactK = (cents) => {
     const v = cents / 100;
     if (v >= 1000) return `${(v / 1000).toFixed(1).replace('.', ',')}k`;
     return `${Math.round(v)}`;
   };
 
-  // Monthly aggregation (last 6 months with readable French short names)
+  // Monthly aggregation
   const frMonths = ['Janv.', 'Févr.', 'Mars', 'Avr.', 'Mai', 'Juin', 'Juil.', 'Août', 'Sept.', 'Oct.', 'Nov.', 'Déc.'];
   const frMonthsLong = ['Janvier', 'Février', 'Mars', 'Avril', 'Mai', 'Juin', 'Juillet', 'Août', 'Septembre', 'Octobre', 'Novembre', 'Décembre'];
   const byMonth = {};
@@ -501,7 +669,9 @@ function renderReports() {
 
   return `
     ${renderHeader()}
-    <h1 class="page-title" style="margin-bottom:4px;">Rapports</h1>
+    <h1 class="page-title" style="margin-bottom:2px;">Rapports</h1>
+    <div class="small muted" style="margin-bottom:2px;">Synthèse, analyses et exports</div>
+    ${tabsHtml}
 
     <div class="rep-seg">
       ${[['all', 'Tout'], ['month', 'Ce mois'], ['3m', '3 mois'], ['range', 'Période'], ['adv', 'Avance']].map(([k, l]) => `
@@ -523,12 +693,12 @@ function renderReports() {
     ` : ''}
 
     <div class="rep-kpi-grid">
-      <button type="button" class="rep-kpi-card" id="rep-open-receivables">
+      <button type="button" class="rep-kpi-card" data-rep-tab="recover">
         <div class="rep-kpi-k">À récupérer</div>
         <div class="rep-kpi-v" style="color:#F87171;">${formatMAD(owed)}</div>
         <div class="rep-kpi-sub">${pool.unassignedCount > 0 ? `Dont ${pool.unassignedCount} sans avance` : 'Société + sans avance'}</div>
       </button>
-      <button type="button" class="rep-kpi-card" id="rep-open-advances">
+      <button type="button" class="rep-kpi-card" data-rep-tab="return">
         <div class="rep-kpi-k">À restituer</div>
         <div class="rep-kpi-v" style="color:#60A5FA;">${formatMAD(toReturn)}</div>
         <div class="rep-kpi-sub">Solde avances actives</div>
@@ -1416,7 +1586,31 @@ function bindEvents() {
     el.onclick = () => openAttachmentViewer(el.getAttribute('data-view-att'));
   });
 
-  // Reports
+  // Reports (3 tabs: return / recover / net)
+  document.querySelectorAll('[data-rep-tab]').forEach((b) => {
+    b.onclick = () => {
+      const nextTab = b.getAttribute('data-rep-tab') || 'net';
+      navigate('reports', { ...state.routeParams, repTab: nextTab });
+    };
+  });
+  document.querySelectorAll('[data-rep-open-adv]').forEach((el) => {
+    el.onclick = () => {
+      const aid = el.getAttribute('data-rep-open-adv');
+      if (aid) navigate('advance-detail', { advanceId: aid });
+    };
+  });
+  document.querySelectorAll('[data-rep-open-unassigned], [data-rep-assign-btn]').forEach((el) => {
+    el.onclick = (e) => {
+      e.stopPropagation();
+      if (typeof openUnassignedExpensesModal === 'function') openUnassignedExpensesModal();
+    };
+  });
+  document.querySelectorAll('[data-rep-reimb-btn]').forEach((el) => {
+    el.onclick = (e) => {
+      e.stopPropagation();
+      if (typeof openPersonalReimbursementModal === 'function') openPersonalReimbursementModal();
+    };
+  });
   bindClick('rep-open-advances', () => navigate('advances'));
   bindClick('rep-advance-filter', () => {
     const curId = state.routeParams.advanceId || '';

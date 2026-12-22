@@ -1077,6 +1077,140 @@
   .bm-action-tile:active { transform: scale(0.97); }
   .bm-tile-ico { width: 36px; height: 36px; border-radius: 12px; display: grid; place-items: center; }
 
+  /* === v5.8 Rapports page (aligné BM-BALANCE : 3 onglets) === */
+  .bl-tabs {
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px;
+    background: var(--bg-card); border: 1px solid var(--border);
+    border-radius: 14px; padding: 4px; margin: 10px 0 14px;
+  }
+  .bl-tab {
+    border: 1px solid transparent; background: transparent; color: var(--text-muted);
+    border-radius: 10px; padding: 9px 4px; font-size: 12px; font-weight: 700;
+    cursor: pointer; white-space: nowrap; transition: all 140ms ease;
+    text-align: center;
+  }
+  .bl-tab.active {
+    background: rgba(255,255,255,0.08); border-color: rgba(255,255,255,0.18);
+    color: var(--text);
+  }
+  :root[data-theme="light"] .bl-tab.active {
+    background: #EEF2FF; border-color: #C7D2FE; color: #1E293B;
+  }
+  .bl-hero {
+    background: var(--bg-card); border: 1px solid var(--border);
+    border-radius: 20px; padding: 18px 16px 16px; margin-bottom: 14px;
+    text-align: center;
+  }
+  .bl-hero-label {
+    font-size: 11px; font-weight: 700; letter-spacing: 0.08em;
+    text-transform: uppercase; color: var(--text-muted); margin-bottom: 6px;
+  }
+  .bl-hero-val {
+    font-size: 32px; font-weight: 800; letter-spacing: -0.025em;
+    font-variant-numeric: tabular-nums; line-height: 1.1; margin-bottom: 14px;
+  }
+  .bl-hero-btns {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 10px;
+  }
+  .bl-mini-grid {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px;
+  }
+  .bl-mini-tile {
+    background: rgba(255,255,255,0.03); border: 1px solid var(--border);
+    border-radius: 13px; padding: 10px 8px; text-align: center;
+  }
+  :root[data-theme="light"] .bl-mini-tile { background: #F8FAFC; }
+  .bl-mini-k {
+    font-size: 10.5px; font-weight: 700; letter-spacing: 0.06em;
+    text-transform: uppercase; color: var(--text-muted); margin-bottom: 4px;
+  }
+  .bl-mini-v { font-size: 15px; font-weight: 800; font-variant-numeric: tabular-nums; }
+  .bl-btn-primary {
+    background: #4E7CFE; color: #FFFFFF; border: none; border-radius: 13px;
+    padding: 12px 14px; font-size: 13.5px; font-weight: 700; cursor: pointer;
+    display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+    width: 100%; min-height: 44px;
+  }
+  .bl-btn-secondary {
+    background: rgba(255,255,255,0.04); color: var(--text);
+    border: 1px solid var(--border); border-radius: 13px;
+    padding: 12px 14px; font-size: 13.5px; font-weight: 700; cursor: pointer;
+    display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+    width: 100%; min-height: 44px;
+  }
+  :root[data-theme="light"] .bl-btn-secondary { background: #F1F5F9; }
+  .bl-sub-actions {
+    display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 7px; margin-top: 9px;
+  }
+  .bl-sub-btn {
+    background: transparent; border: 1px solid var(--border); border-radius: 10px;
+    color: var(--text-muted); font-size: 11.5px; font-weight: 650; padding: 7px 4px;
+    cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+    white-space: nowrap;
+  }
+  .bl-sec-title {
+    font-size: 11.5px; font-weight: 700; letter-spacing: 0.06em;
+    text-transform: uppercase; color: var(--text-muted);
+    margin: 16px 2px 8px;
+  }
+  .bl-cat-card {
+    background: var(--bg-card); border: 1px solid var(--border);
+    border-radius: 18px; padding: 14px 15px; margin-bottom: 14px;
+  }
+  .bl-cat-head {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 8px; margin-bottom: 12px;
+  }
+  .bl-cat-title { font-size: 14px; font-weight: 750; }
+  .bl-cat-badge {
+    font-size: 10.5px; font-weight: 700; color: #93C5FD;
+    background: rgba(78,124,254,0.16); border-radius: 999px;
+    padding: 3px 8px; white-space: nowrap;
+  }
+  :root[data-theme="light"] .bl-cat-badge { color: #2563EB; background: rgba(37,99,235,0.12); }
+  .bl-cat-row { margin-bottom: 11px; }
+  .bl-cat-row:last-child { margin-bottom: 0; }
+  .bl-cat-line {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 8px; font-size: 12.5px; margin-bottom: 5px;
+  }
+  .bl-cat-name { display: flex; align-items: center; gap: 7px; font-weight: 600; min-width: 0; }
+  .bl-cat-dot { width: 8px; height: 8px; border-radius: 999px; flex-shrink: 0; }
+  .bl-cat-amt { font-weight: 750; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .bl-cat-pct { color: var(--text-muted); font-weight: 650; margin-left: 5px; font-size: 11.5px; }
+  .bl-bar-track {
+    height: 7px; border-radius: 999px; background: rgba(255,255,255,0.08);
+    overflow: hidden;
+  }
+  :root[data-theme="light"] .bl-bar-track { background: #E2E8F0; }
+  .bl-bar-fill { height: 100%; border-radius: 999px; }
+  .bl-list-card {
+    background: var(--bg-card); border: 1px solid var(--border);
+    border-radius: 16px; overflow: hidden; margin-bottom: 10px;
+  }
+  .bl-empty {
+    padding: 16px 14px; font-size: 12.5px; color: var(--text-muted);
+  }
+  .bl-item {
+    display: flex; align-items: center; gap: 11px; padding: 12px 13px;
+    border-bottom: 1px solid var(--border); width: 100%;
+    background: transparent; border-left: none; border-right: none; border-top: none;
+    color: var(--text); text-align: left; cursor: pointer;
+  }
+  .bl-item:last-child { border-bottom: none; }
+  .bl-item-ico {
+    width: 34px; height: 34px; border-radius: 10px; flex-shrink: 0;
+    display: flex; align-items: center; justify-content: center;
+    background: rgba(248,113,113,0.12); color: #F87171;
+  }
+  .bl-item-ico.blue { background: rgba(96,165,250,0.14); color: #60A5FA; }
+  .bl-item-ico.green { background: rgba(52,211,153,0.14); color: #34D399; }
+  .bl-item-btn {
+    background: rgba(255,255,255,0.08); border: 1px solid var(--border);
+    color: var(--text); border-radius: 999px; padding: 6px 11px;
+    font-size: 11.5px; font-weight: 700; cursor: pointer; white-space: nowrap; flex-shrink: 0;
+  }
+  :root[data-theme="light"] .bl-item-btn { background: #F1F5F9; }
   /* === v5.6 Rapports page (compact, zero-duplication) === */
   .rep-seg {
     display: grid; grid-template-columns: repeat(5, 1fr); gap: 5px; margin: 8px 0 11px;
