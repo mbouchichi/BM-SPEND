@@ -710,7 +710,7 @@ function buildReceiptsDossierPdf(expenses) {
       if (!first) doc.newPage();
       first = false;
       doc.setColor(16, 24, 32);
-      doc.text('DOSSIER DES JUSTIFICATIFS — BM-SPEND', 32, 36, 13, true);
+      doc.text('DOSSIER DES JUSTIFICATIFS — BM-Spend', 32, 36, 13, true);
       doc.setColor(241, 245, 249);
       doc.rect(32, 48, 531, 46, true, false);
       doc.setColor(15, 23, 42);
@@ -762,7 +762,7 @@ function buildRegularizationPdf(advance) {
   return doc.build();
 }
 
-async function deliverBlob(blob, filename, shareTitle = 'BM-SPEND') {
+async function deliverBlob(blob, filename, shareTitle = 'BM-Spend') {
   const cap = (typeof window !== 'undefined' && window.Capacitor) ? window.Capacitor : null;
   if (cap && cap.isNativePlatform && cap.isNativePlatform() && cap.Plugins && cap.Plugins.Filesystem && cap.Plugins.Share) {
     try {
@@ -1506,7 +1506,7 @@ function openBackupModal() {
       </button>
       <div class="small muted" style="display:flex;align-items:center;justify-content:center;gap:6px;margin-bottom:14px;">
         ${icon('ShieldCheck', 14)}
-        <span>Accès limité au dossier <strong>BM-SPEND</strong> uniquement.</span>
+        <span>Accès limité au dossier <strong>BM-Spend</strong> uniquement.</span>
       </div>
     ` : `
       <div style="display:flex;gap:10px;margin-bottom:10px;">

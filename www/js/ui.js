@@ -65,13 +65,10 @@ function renderHeader() {
       <div class="top-header-inner">
       <div class="brand">
         <div class="brand-logo">
-          <svg width="24" height="24" viewBox="0 0 32 32" fill="none" aria-hidden="true">
-            <rect x="4" y="8" width="16" height="12" rx="3.5" transform="rotate(-14 4 8)" fill="var(--accent)"/>
-            <circle cx="20" cy="19" r="6.5" fill="var(--btn-primary)" fill-opacity="0.92"/>
-          </svg>
+          <img src="icons/icon-192.png" alt="BM-Spend" style="width:100%;height:100%;object-fit:cover;border-radius:inherit;display:block;" />
         </div>
         <div style="min-width:0;">
-          <div class="brand-title">BM-SPEND</div>
+          <div class="brand-title">BM-Spend</div>
           <div class="brand-sub">Gestion des frais professionnels</div>
         </div>
       </div>
@@ -920,14 +917,14 @@ function renderSettings() {
       <button class="set-row" id="set-about" type="button">
         <span class="set-ico set-ico-em">${icon('ShieldCheck', 18)}</span>
         <span class="set-row-text">
-          <span class="set-row-title" style="display:block;">À propos de BM-SPEND</span>
+          <span class="set-row-title" style="display:block;">À propos de BM-Spend</span>
           <span class="set-row-sub" style="display:block;">Version ${APP_VERSION}</span>
         </span>
         ${icon('ChevronRight', 16, 'muted')}
       </button>
     </div>
 
-    <div class="small muted" style="text-align:center;margin-top:16px;">BM-SPEND v${APP_VERSION} • Développeur : <strong>BOUCHICHI Mohamed</strong></div>
+    <div class="small muted" style="text-align:center;margin-top:16px;">BM-Spend v${APP_VERSION} • Développeur : <strong>BOUCHICHI Mohamed</strong></div>
   `;
 }
 
@@ -999,7 +996,7 @@ function renderPinLockScreen() {
   return `
     <div class="pin-screen">
       <div class="brand-logo" style="width:56px;height:56px;margin-bottom:14px;">${icon('LockKeyhole', 28)}</div>
-      <h2 style="margin:0 0 6px;">BM-SPEND verrouillé</h2>
+      <h2 style="margin:0 0 6px;">BM-Spend verrouillé</h2>
       <p class="small muted" style="margin:0;">${pinLen ? `Saisissez votre code PIN (${pinLen} chiffres)` : 'Saisissez votre code PIN (4 à 8 chiffres) puis OK'}</p>
       <div class="pin-dots">${dots}</div>
       <div class="pin-pad">
@@ -1800,7 +1797,7 @@ function bindEvents() {
           <span style="font-weight:700;font-size:13.5px;">Verrouillage de l’application</span>
           <span class="set-badge ${sec.pinEnabled ? 'set-b-ok' : 'set-b-muted'}">${sec.pinEnabled ? 'Actif' : 'Désactivé'}</span>
         </div>
-        <div class="small muted" style="margin-top:4px;line-height:1.35;">${sec.pinEnabled ? `Code à ${sec.pinLength || 4} chiffres • Délai : ${curLockMin} min • Récupération : ${hasRec ? 'configurée' : 'non définie'}.` : 'Protégez l’ouverture de BM-SPEND avec un code PIN et une question de récupération.'}</div>
+        <div class="small muted" style="margin-top:4px;line-height:1.35;">${sec.pinEnabled ? `Code à ${sec.pinLength || 4} chiffres • Délai : ${curLockMin} min • Récupération : ${hasRec ? 'configurée' : 'non définie'}.` : 'Protégez l’ouverture de BM-Spend avec un code PIN et une question de récupération.'}</div>
       </div>
 
       ${sec.pinEnabled ? `
@@ -2062,8 +2059,8 @@ function bindEvents() {
     const attBytes = state.attachments.reduce((s, a) => s + (a.size || (a.dataUrl ? Math.round(a.dataUrl.length * 0.75) : 0)), 0);
     const lastBk = state.backupHistory[0];
     const driveCfgAbout = getDriveConfig();
-    showModal('À propos de BM-SPEND', `
-      <p class="small muted" style="margin-top:0;"><strong>BM-SPEND v${APP_VERSION}</strong> — Gestion personnelle des avances et dépenses professionnelles (Application Android).</p>
+    showModal('À propos de BM-Spend', `
+      <p class="small muted" style="margin-top:0;"><strong>BM-Spend v${APP_VERSION}</strong> — Gestion personnelle des avances et dépenses professionnelles (Application Android).</p>
       <div class="card card-compact" style="margin-bottom:12px;">
         <div class="list-row"><span class="muted">Développeur</span><strong>BOUCHICHI Mohamed</strong></div>
         <div class="list-row"><span class="muted">Version</span><strong>${APP_VERSION}</strong></div>

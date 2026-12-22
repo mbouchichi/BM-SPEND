@@ -1141,9 +1141,9 @@ function openAdvanceModal(editAdvance = null) {
           <input class="nd-amt-input tabular" inputmode="decimal" id="adv-amount" placeholder="0,00" value="${isEdit ? fromCents(editAdvance.initialAmountCents) : ''}" required />
         </div>
         <div class="nd-scan-chip ${advAttachments.length > 0 ? 'has-file' : ''}" id="adv-scan-chip">
-          <input type="file" accept="image/*" capture="environment" id="adv-cam-top" class="file-overlay-input" aria-label="Photographier le bon d'avance" />
-          ${icon('Camera', 20)}
-          <span id="adv-scan-lbl">${advAttachments.length > 0 ? 'Bon ✓' : 'Bon photo'}</span>
+          <input type="file" accept="image/*" capture="environment" id="adv-cam-top" class="file-overlay-input" aria-label="Scanner le bon d'avance" />
+          ${icon('ScanTicket', 21)}
+          <span id="adv-scan-lbl">${advAttachments.length > 0 ? 'Bon ✓' : 'Scanner'}</span>
         </div>
       </div>
 
@@ -1313,7 +1313,7 @@ function openAdvanceModal(editAdvance = null) {
     const wrap = document.getElementById('adv-thumbs');
     const ocrBar = document.getElementById('adv-ocr-bar');
     if (ocrBar) ocrBar.style.display = advAttachments.some((a) => a.mimeType !== 'application/pdf') ? 'block' : 'none';
-    const asc = document.getElementById('adv-scan-chip'); const asl = document.getElementById('adv-scan-lbl'); if (asc && asl) { asc.classList.toggle('has-file', advAttachments.length > 0); asl.textContent = advAttachments.length > 0 ? 'Bon ✓' : 'Bon photo'; }
+    const asc = document.getElementById('adv-scan-chip'); const asl = document.getElementById('adv-scan-lbl'); if (asc && asl) { asc.classList.toggle('has-file', advAttachments.length > 0); asl.textContent = advAttachments.length > 0 ? 'Bon ✓' : 'Scanner'; }
     wrap.innerHTML = advAttachments.map((att, idx) => `
       <div class="thumb-item" data-adv-att="${idx}">
         ${att.mimeType === 'application/pdf' ? `<div style="text-align:center;font-size:11px;padding:4px;">${icon('ReceiptText', 22)}<div>PDF</div></div>` : `<img src="${esc(safeMediaSrc(att.dataUrl))}" alt="Bon d'avance" />`}
@@ -1329,7 +1329,7 @@ function openAdvanceModal(editAdvance = null) {
         const att = advAttachments[i];
         if (att && att.mimeType !== 'application/pdf') {
           openReceiptSimplePreview(att.dataUrl, {
-            onRescan: () => { advAttachments.splice(i, 1); renderAdvThumbs(); document.getElementById('adv-cam-top').click(); },
+            onRescan: () => { advAttachments.splice(i, 1); renderAdvThumbs(); triggerAdvNativeDocScan(); },
             onDelete: () => { advAttachments.splice(i, 1); renderAdvThumbs(); }
           });
         }
@@ -1339,29 +1339,82 @@ function openAdvanceModal(editAdvance = null) {
   renderAdvThumbs();
   document.getElementById('adv-ocr-btn').onclick = () => runAdvAutoOcr();
 
-  const handleAdvFiles = async (files, fromCam = false) => {
+  const handleAdvFiles = async (files) => {
     for (const f of files) {
       try {
         const comp = await compressImageFile(f);
+        advAttachments.push({ id: uid('att'), ...comp, createdAt: nowIso(), updatedAt: nowIso() });
+        renderAdvThumbs();
         if (comp.mimeType !== 'application/pdf') {
-          openPhotoEditorModal(comp.dataUrl, {
-            onConfirm: (cropped) => {
-              advAttachments.push({ id: uid('att'), ...comp, dataUrl: cropped, createdAt: nowIso(), updatedAt: nowIso() });
-              renderAdvThumbs();
-              runAdvAutoOcr(cropped);
-            },
-            onRetake: () => { if (fromCam) document.getElementById('adv-cam-top').click(); }
-          });
-        } else {
-          advAttachments.push({ id: uid('att'), ...comp, createdAt: nowIso(), updatedAt: nowIso() });
-          renderAdvThumbs();
+          runAdvAutoOcr(comp.dataUrl);
         }
       } catch (err) { toast(err.message, 'err'); }
     }
   };
-  document.getElementById('adv-cam-top').onchange = (e) => handleAdvFiles(e.target.files, true);
-  document.getElementById('adv-gal-input').onchange = (e) => handleAdvFiles(e.target.files, false);
-  document.getElementById('adv-file-input').onchange = (e) => handleAdvFiles(e.target.files, false);
+  const triggerAdvNativeDocScan = async () => {
+    if (typeof window !== 'undefined' && window.BMSpendSecure && typeof window.BMSpendSecure.scanDocument === 'function') {
+      try {
+        const res = await scanDocumentNative();
+        if (res && res.dataUrl) {
+          advAttachments.push({
+            id: uid('att'),
+            name: `bon_avance_${Date.now()}.jpg`,
+            mimeType: 'image/jpeg',
+            size: Math.round(res.dataUrl.length * 0.75),
+            dataUrl: res.dataUrl,
+            createdAt: nowIso(),
+            updatedAt: nowIso()
+          });
+          renderAdvThumbs();
+          const parsed = res.text ? parseOcrText(res.text) : null;
+          let filled = 0;
+          if (parsed) {
+            const amtEl = document.getElementById('adv-amount');
+            if (parsed.amount && parsed.amount > 0 && amtEl && !amtEl.value.trim()) {
+              amtEl.value = String(parsed.amount).replace('.', ',');
+              filled++;
+            }
+            if (parsed.date && !isEdit) {
+              const de = document.getElementById('adv-date');
+              if (de) {
+                de.value = parsed.date;
+                const lbl = de.parentElement?.querySelector('.bm-date-label');
+                if (lbl) lbl.textContent = formatDateFR(parsed.date);
+                filled++;
+              }
+            }
+          }
+          if (filled > 0) {
+            toast('Bon scanné et pré-rempli automatiquement !', 'ok');
+          } else if (res.text) {
+            toast('Bon scanné et joint. Écriture manuscrite non reconnue : saisissez le montant et la date manuellement.', 'warn');
+          } else {
+            runAdvAutoOcr(res.dataUrl);
+          }
+          return true;
+        }
+      } catch (err) {
+        if (err && String(err.message || '').toLowerCase().includes('cancel')) return true;
+        // Fallback vers caméra classique si ML Kit Document Scanner indisponible
+      }
+    }
+    const cam = document.getElementById('adv-cam-top');
+    if (cam) cam.click();
+    return false;
+  };
+  const advScanChipEl = document.getElementById('adv-scan-chip');
+  if (advScanChipEl) {
+    advScanChipEl.addEventListener('click', (e) => {
+      if (typeof window !== 'undefined' && window.BMSpendSecure && typeof window.BMSpendSecure.scanDocument === 'function') {
+        e.preventDefault();
+        e.stopPropagation();
+        triggerAdvNativeDocScan();
+      }
+    }, true);
+  }
+  document.getElementById('adv-cam-top').onchange = (e) => handleAdvFiles(e.target.files);
+  document.getElementById('adv-gal-input').onchange = (e) => handleAdvFiles(e.target.files);
+  document.getElementById('adv-file-input').onchange = (e) => handleAdvFiles(e.target.files);
 
   const advCliEl = document.getElementById('adv-client');
   if (advCliEl) {

@@ -1,6 +1,6 @@
 {
   "appId": "com.bouchichi.bmspend",
-  "appName": "BM-SPEND",
+  "appName": "BM-Spend",
   "webDir": "www",
   "server": {
     "androidScheme": "https"

@@ -1,4 +1,4 @@
-GUIDE GOOGLE DRIVE OAUTH NATIF — BM-SPEND (v5.0)
+GUIDE GOOGLE DRIVE OAUTH NATIF — BM-SPEND (v5.4)
 =================================================
 Apps Script (/exec) a été entièrement remplacé par Google Sign-In OAuth 2.0 + Drive REST API v3.
 Scope minimal utilisé : https://www.googleapis.com/auth/drive.file

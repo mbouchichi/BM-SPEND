@@ -53,7 +53,7 @@ async function syncLocalNotifications() {
       tomorrow.setHours(9, 30, 0, 0);
       list.push({
         id: NOTIF_ID_DRIVE,
-        title: 'BM-SPEND — Sauvegarde en attente',
+        title: 'BM-Spend — Sauvegarde en attente',
         body: 'Vos dernières dépenses ne sont pas encore envoyées sur Google Drive.',
         schedule: { at: tomorrow }
       });
@@ -70,7 +70,7 @@ async function syncLocalNotifications() {
         when.setHours(10, 0, 0, 0);
         list.push({
           id: NOTIF_ID_TRASH,
-          title: 'BM-SPEND — Corbeille',
+          title: 'BM-Spend — Corbeille',
           body: `${trashItems.length} élément(s) sera supprimé définitivement dans 2 jours.`,
           schedule: { at: when }
         });
@@ -135,8 +135,8 @@ async function tryBiometricUnlock() {
     const avail = await bio.isAvailable();
     if (!avail || !avail.isAvailable) return false;
     await bio.verifyIdentity({
-      reason: 'Déverrouiller BM-SPEND',
-      title: 'BM-SPEND',
+      reason: 'Déverrouiller BM-Spend',
+      title: 'BM-Spend',
       subtitle: 'Authentification biométrique',
       negativeButtonText: 'Utiliser le PIN'
     });
