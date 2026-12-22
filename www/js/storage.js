@@ -492,9 +492,9 @@ const ADVANCE_STATUS_LABELS = {
 
 const DOC_STATUS_LABELS = {
   justifiee: 'Justifiée',
-  a_justifier: 'À justifier',
-  enregistree: 'Enregistrée',
-  sans_justificatif: 'À justifier'
+  a_justifier: 'Sans justificatif',
+  enregistree: 'Sans justificatif',
+  sans_justificatif: 'Sans justificatif'
 };
 
 const ADMIN_STATUS_LABELS = {

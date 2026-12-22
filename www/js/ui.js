@@ -370,7 +370,7 @@ function renderAdvanceDetail() {
             </div>
             <div style="text-align:right;">
               <div class="tabular" style="font-weight:700;">${formatMAD(e.amountCents)}</div>
-              <span class="badge ${e.docStatus === 'justifiee' ? 'badge-success' : 'badge-warning'}">${DOC_STATUS_LABELS[e.docStatus]}</span>
+              <span class="badge ${e.docStatus === 'justifiee' && atts.some((a) => a.expenseId === e.id) ? 'badge-success' : 'badge-warning'}">${e.docStatus === 'justifiee' && atts.some((a) => a.expenseId === e.id) ? 'Justifiée' : (DOC_STATUS_LABELS[e.docStatus] || 'Sans justificatif')}</span>
             </div>
           </div>
         `;
@@ -404,8 +404,159 @@ function renderAdvanceDetail() {
   `;
 }
 
+function getClosedReportsBalance() {
+  const pool = FinanceEngine.computePersonalPool(state);
+  const recoverCents = Math.max(0, (pool.advancedByMeCents || 0) - (pool.reimbursedByCompanyCents || 0));
+  const recoverSources = (pool.sources || []).slice().sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+
+  const returnItems = (state.advances || [])
+    .filter((a) => a.status === 'regularisee' || a.status === 'archivee')
+    .map((a) => ({ adv: a, sum: FinanceEngine.computeAdvanceSummary(a.id, state) }))
+    .filter((x) => x.sum && x.sum.balanceCents > 0)
+    .sort((a, b) => (b.adv.closedAt || b.adv.date || '').localeCompare(a.adv.closedAt || a.adv.date || ''));
+  const returnCents = returnItems.reduce((sum, x) => sum + x.sum.balanceCents, 0);
+
+  const restitutionsList = (state.transactions || [])
+    .filter((t) => t.type === 'restitution')
+    .sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.createdAt || '').localeCompare(a.createdAt || ''));
+
+  return {
+    pool,
+    recoverCents,
+    recoverSources,
+    reimbursements: pool.reimbursements || [],
+    returnCents,
+    returnItems,
+    restitutionsList,
+    netCents: recoverCents - returnCents
+  };
+}
+
+function openReportsRecoverModal() {
+  const b = getClosedReportsBalance();
+  showModal('À récupérer', `
+    <div style="background:var(--bg-card-2,rgba(255,255,255,0.03));border:1px solid var(--border);border-radius:15px;padding:14px;text-align:center;margin-bottom:12px;">
+      <div class="small muted" style="font-weight:700;text-transform:uppercase;letter-spacing:0.06em;margin-bottom:5px;">Dépassements avances clôturées</div>
+      <div class="tabular" style="font-size:28px;font-weight:800;color:#34D399;">${formatMAD(b.recoverCents)}</div>
+    </div>
+    <button type="button" class="btn btn-primary btn-block" id="rep-modal-rec-pdf" style="margin-bottom:12px;min-height:42px;">
+      ${icon('ReceiptText', 17)} Générer le relevé PDF
+    </button>
+    <div class="bl-sec-title" style="margin-top:4px;">Avances concernées (${b.recoverSources.length})</div>
+    <div class="bl-list-card">
+      ${b.recoverSources.length === 0
+        ? '<div class="bl-empty">Aucun dépassement clôturé à récupérer.</div>'
+        : b.recoverSources.map((s) => `
+          <div class="bl-item" data-rep-modal-adv="${esc(s.advanceId)}">
+            <div class="bl-item-ico green">${icon('Wallet', 16)}</div>
+            <div style="flex:1;min-width:0;">
+              <div style="font-weight:750;font-size:13px;">Avance #${esc(s.reference)}</div>
+              <div class="small muted">Clôturée · ${formatDateFR(s.date)}</div>
+            </div>
+            <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
+              <span class="tabular" style="font-weight:800;font-size:13px;color:#34D399;white-space:nowrap;">${formatMAD(s.amountCents)}</span>
+              <button type="button" class="bl-item-btn" data-rep-modal-reimb="1">Rembourser</button>
+            </div>
+          </div>
+        `).join('')}
+    </div>
+    <div class="bl-sec-title">Remboursements reçus (${b.reimbursements.length})</div>
+    <div class="bl-list-card">
+      ${b.reimbursements.length === 0
+        ? '<div class="bl-empty">Aucun remboursement enregistré.</div>'
+        : b.reimbursements.map((r) => `
+          <div class="bl-item" style="cursor:default;">
+            <div class="bl-item-ico green">${icon('CheckCircle2', 16)}</div>
+            <div style="flex:1;min-width:0;">
+              <div style="font-weight:700;font-size:13px;">${formatDateFR(r.date)} · ${esc(r.mode || 'Virement')}</div>
+              ${r.notes ? `<div class="small muted">${esc(r.notes)}</div>` : ''}
+            </div>
+            <span class="tabular" style="font-weight:800;font-size:13px;color:#34D399;white-space:nowrap;">-${formatMAD(r.amountCents)}</span>
+          </div>
+        `).join('')}
+    </div>
+  `, `<button type="button" class="btn btn-secondary btn-block" data-close-modal="1">Fermer</button>`);
+  document.getElementById('rep-modal-rec-pdf')?.addEventListener('click', () => {
+    closeModal();
+    document.getElementById('rep-pdf-official')?.click();
+  });
+  document.querySelectorAll('[data-rep-modal-adv]').forEach((el) => {
+    el.onclick = () => {
+      const aid = el.getAttribute('data-rep-modal-adv');
+      closeModal();
+      if (aid) navigate('advance-detail', { advanceId: aid });
+    };
+  });
+  document.querySelectorAll('[data-rep-modal-reimb]').forEach((el) => {
+    el.onclick = (e) => {
+      e.stopPropagation();
+      closeModal();
+      if (typeof openPersonalReimbursementModal === 'function') openPersonalReimbursementModal();
+    };
+  });
+}
+
+function openReportsReturnModal() {
+  const b = getClosedReportsBalance();
+  showModal('À restituer', `
+    <div style="background:var(--bg-card-2,rgba(255,255,255,0.03));border:1px solid var(--border);border-radius:15px;padding:14px;text-align:center;margin-bottom:12px;">
+      <div class="small muted" style="font-weight:700;text-transform:uppercase;letter-spacing:0.06em;margin-bottom:5px;">Reliquats avances clôturées</div>
+      <div class="tabular" style="font-size:28px;font-weight:800;color:#F87171;">${formatMAD(b.returnCents)}</div>
+    </div>
+    <button type="button" class="btn btn-primary btn-block" id="rep-modal-ret-pdf" style="margin-bottom:12px;min-height:42px;">
+      ${icon('ReceiptText', 17)} Générer le relevé PDF
+    </button>
+    <div class="bl-sec-title" style="margin-top:4px;">Reliquats à rendre (${b.returnItems.length})</div>
+    <div class="bl-list-card">
+      ${b.returnItems.length === 0
+        ? '<div class="bl-empty">Aucun reliquat clôturé à restituer.</div>'
+        : b.returnItems.map(({ adv, sum }) => `
+          <div class="bl-item" data-rep-modal-ret-adv="${esc(adv.id)}">
+            <div class="bl-item-ico">${icon('Wallet', 16)}</div>
+            <div style="flex:1;min-width:0;">
+              <div style="font-weight:750;font-size:13px;">Avance #${esc(adv.reference)}</div>
+              <div class="small muted">Clôturée · ${formatDateFR(adv.closedAt || adv.date)}</div>
+            </div>
+            <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
+              <span class="tabular" style="font-weight:800;font-size:13px;color:#F87171;white-space:nowrap;">${formatMAD(sum.balanceCents)}</span>
+              <span class="bl-item-btn">Voir</span>
+            </div>
+          </div>
+        `).join('')}
+    </div>
+    <div class="bl-sec-title">Restitutions enregistrées (${b.restitutionsList.length})</div>
+    <div class="bl-list-card">
+      ${b.restitutionsList.length === 0
+        ? '<div class="bl-empty">Aucune restitution enregistrée.</div>'
+        : b.restitutionsList.slice(0, 12).map((t) => {
+          const adv = state.advances.find((a) => a.id === t.advanceId);
+          return `
+            <div class="bl-item" style="cursor:default;">
+              <div class="bl-item-ico green">${icon('CheckCircle2', 16)}</div>
+              <div style="flex:1;min-width:0;">
+                <div style="font-weight:700;font-size:13px;">${adv ? `Avance #${esc(adv.reference)}` : 'Restitution'}</div>
+                <div class="small muted">${formatDateFR(t.date)}${t.mode ? ` · ${esc(t.mode)}` : ''}</div>
+              </div>
+              <span class="tabular" style="font-weight:800;font-size:13px;color:#34D399;white-space:nowrap;">${formatMAD(t.amountCents)}</span>
+            </div>
+          `;
+        }).join('')}
+    </div>
+  `, `<button type="button" class="btn btn-secondary btn-block" data-close-modal="1">Fermer</button>`);
+  document.getElementById('rep-modal-ret-pdf')?.addEventListener('click', () => {
+    closeModal();
+    document.getElementById('rep-pdf-official')?.click();
+  });
+  document.querySelectorAll('[data-rep-modal-ret-adv]').forEach((el) => {
+    el.onclick = () => {
+      const aid = el.getAttribute('data-rep-modal-ret-adv');
+      closeModal();
+      if (aid) navigate('advance-detail', { advanceId: aid });
+    };
+  });
+}
+
 function renderReports() {
-  const repTab = state.routeParams.repTab || 'net'; // 'return' | 'recover' | 'net'
   const period = state.routeParams.period || 'all';
   const selAdvId = (state.routeParams.advanceId || '').trim();
   const selAdv = selAdvId ? (state.advances.find((a) => a.id === selAdvId) || null) : null;
@@ -417,184 +568,21 @@ function renderReports() {
   const rangeFrom = state.routeParams.dateFrom || start3m;
   const rangeTo = state.routeParams.dateTo || todayStr;
 
-  // --- Shared balance computations across the 3 tabs ---
-  const pool = FinanceEngine.computePersonalPool(state);
-  const owed = Math.max(0, pool.remainingOwedCents || 0);
+  // Closed-advances-only balance (independent of period filter pills)
+  const bal = getClosedReportsBalance();
+  const net = bal.netCents;
+  const netColor = net > 0 ? '#34D399' : (net < 0 ? '#F87171' : 'var(--text)');
+  const netBadge = net > 0
+    ? '<span class="rep-net-pill recover">À récupérer</span>'
+    : (net < 0 ? '<span class="rep-net-pill return">À restituer</span>' : '');
+  const netSign = net > 0 ? '+' : (net < 0 ? '-' : '');
+  const netIco = net > 0
+    ? `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#34D399" stroke-width="2.4"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg>`
+    : (net < 0
+      ? `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#F87171" stroke-width="2.4"><path d="M12 5v14"/><path d="m19 12-7 7-7-7"/></svg>`
+      : `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#94A3B8" stroke-width="2.4"><path d="M5 12h14"/></svg>`);
 
-  const activeReturnItems = state.advances
-    .filter((a) => !a.archived && a.status !== 'regularisee' && a.status !== 'archivee')
-    .map((a) => ({ adv: a, sum: FinanceEngine.computeAdvanceSummary(a.id, state) }))
-    .filter((x) => x.sum && x.sum.balanceCents > 0)
-    .sort((a, b) => (b.adv.date || '').localeCompare(a.adv.date || ''));
-
-  const toReturn = activeReturnItems.reduce((sum, x) => sum + x.sum.balanceCents, 0);
-
-  const restitutionsList = (state.transactions || [])
-    .filter((t) => t.type === 'restitution')
-    .sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.createdAt || '').localeCompare(a.createdAt || ''));
-  const totalRestitutionsCents = restitutionsList.reduce((sum, t) => sum + (t.amountCents || 0), 0);
-
-  const activeOverdrawnItems = state.advances
-    .filter((a) => !a.archived && a.status !== 'regularisee' && a.status !== 'archivee')
-    .map((a) => ({ adv: a, sum: FinanceEngine.computeAdvanceSummary(a.id, state) }))
-    .filter((x) => x.sum && x.sum.balanceCents < 0)
-    .sort((a, b) => (b.adv.date || '').localeCompare(a.adv.date || ''));
-
-  const recoverSources = [
-    ...pool.sources.map((s) => ({
-      kind: 'closed',
-      advanceId: s.advanceId,
-      reference: s.reference,
-      sub: `Clôturée · ${formatDateFR(s.date)}`,
-      amountCents: s.amountCents
-    })),
-    ...activeOverdrawnItems.map((x) => ({
-      kind: 'active_over',
-      advanceId: x.adv.id,
-      reference: x.adv.reference,
-      sub: `En cours · ${formatDateFR(x.adv.date)}`,
-      amountCents: Math.abs(x.sum.balanceCents)
-    }))
-  ];
-  if (pool.unassignedCount > 0 && pool.unassignedCents > 0) {
-    recoverSources.push({
-      kind: 'unassigned',
-      advanceId: '',
-      reference: `${pool.unassignedCount} dépense${pool.unassignedCount > 1 ? 's' : ''} sans avance`,
-      sub: 'À affecter à une avance',
-      amountCents: pool.unassignedCents
-    });
-  }
-  const returnCount = activeReturnItems.length;
-  const recoverCount = recoverSources.length;
-
-  const tabsHtml = `
-    <div class="bl-tabs" role="tablist" aria-label="Onglets Rapports">
-      <button type="button" class="bl-tab ${repTab === 'return' ? 'active' : ''}" data-rep-tab="return">À restituer (${returnCount})</button>
-      <button type="button" class="bl-tab ${repTab === 'recover' ? 'active' : ''}" data-rep-tab="recover">À récupérer (${recoverCount})</button>
-      <button type="button" class="bl-tab ${repTab === 'net' ? 'active' : ''}" data-rep-tab="net">Bilan net</button>
-    </div>
-  `;
-
-  // --- TAB 1: À restituer ---
-  if (repTab === 'return') {
-    return `
-      ${renderHeader()}
-      <h1 class="page-title" style="margin-bottom:2px;">Rapports</h1>
-      <div class="small muted" style="margin-bottom:2px;">Reliquats d’avances actives à restituer</div>
-      ${tabsHtml}
-
-      <div class="bl-hero">
-        <div class="bl-hero-label">Total à restituer</div>
-        <div class="bl-hero-val" style="color:#60A5FA;">${formatMAD(toReturn)}</div>
-        <div class="bl-mini-grid">
-          <div class="bl-mini-tile">
-            <div class="bl-mini-k">Avances</div>
-            <div class="bl-mini-v">${returnCount}</div>
-          </div>
-          <div class="bl-mini-tile">
-            <div class="bl-mini-k">Restitutions</div>
-            <div class="bl-mini-v">${formatMAD(totalRestitutionsCents)}</div>
-          </div>
-        </div>
-        <button type="button" class="btn btn-primary btn-block" id="rep-pdf-official" style="min-height:44px;">
-          ${icon('ReceiptText', 17)} Générer le relevé PDF
-        </button>
-      </div>
-
-      <div class="bl-sec-title">Reliquats à rendre (${returnCount})</div>
-      <div class="bl-list-card">
-        ${returnCount === 0
-          ? '<div class="bl-empty">Aucun reliquat à restituer.</div>'
-          : activeReturnItems.map(({ adv, sum }) => `
-            <button type="button" class="bl-item" data-rep-open-adv="${esc(adv.id)}">
-              <div class="bl-item-ico blue">${icon('Wallet', 17)}</div>
-              <div style="flex:1;min-width:0;">
-                <div style="font-weight:750;font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Avance #${esc(adv.reference)}</div>
-                <div class="small muted">${esc(adv.clientName || adv.mission || 'En cours')} · ${formatDateFR(adv.date)}</div>
-              </div>
-              <div class="tabular" style="font-weight:800;font-size:13.5px;color:#60A5FA;white-space:nowrap;">${formatMAD(sum.balanceCents)}</div>
-            </button>
-          `).join('')}
-      </div>
-
-      <div class="bl-sec-title">Restitutions enregistrées (${restitutionsList.length})</div>
-      <div class="bl-list-card">
-        ${restitutionsList.length === 0
-          ? '<div class="bl-empty">Aucune restitution enregistrée.</div>'
-          : restitutionsList.slice(0, 12).map((t) => {
-            const adv = state.advances.find((a) => a.id === t.advanceId);
-            return `
-              <div class="bl-item" style="cursor:default;">
-                <div class="bl-item-ico green">${icon('CheckCircle2', 16)}</div>
-                <div style="flex:1;min-width:0;">
-                  <div style="font-weight:700;font-size:13px;">${adv ? `Avance #${esc(adv.reference)}` : 'Restitution'}</div>
-                  <div class="small muted">${formatDateFR(t.date)}${t.mode ? ` · ${esc(t.mode)}` : ''}</div>
-                </div>
-                <div class="tabular" style="font-weight:800;font-size:13px;color:#34D399;white-space:nowrap;">${formatMAD(t.amountCents)}</div>
-              </div>
-            `;
-          }).join('')}
-      </div>
-    `;
-  }
-
-  // --- TAB 2: À récupérer ---
-  if (repTab === 'recover') {
-    return `
-      ${renderHeader()}
-      <h1 class="page-title" style="margin-bottom:2px;">Rapports</h1>
-      <div class="small muted" style="margin-bottom:2px;">Dépassements et dépenses à récupérer</div>
-      ${tabsHtml}
-
-      <div class="bl-hero">
-        <div class="bl-hero-label">Total à récupérer</div>
-        <div class="bl-hero-val" style="color:#F87171;">${formatMAD(owed)}</div>
-        <button type="button" class="btn btn-primary btn-block" id="rep-pdf-official" style="min-height:44px;">
-          ${icon('ReceiptText', 17)} Générer le relevé PDF
-        </button>
-      </div>
-
-      <div class="bl-sec-title">Dépassements à récupérer (${recoverCount})</div>
-      <div class="bl-list-card">
-        ${recoverCount === 0
-          ? '<div class="bl-empty">Aucun dépassement à récupérer.</div>'
-          : recoverSources.map((it) => `
-            <div class="bl-item" ${it.kind !== 'unassigned' ? `data-rep-open-adv="${esc(it.advanceId)}"` : 'data-rep-open-unassigned="1"'}>
-              <div class="bl-item-ico">${icon(it.kind === 'unassigned' ? 'Clock' : 'Wallet', 17)}</div>
-              <div style="flex:1;min-width:0;">
-                <div style="font-weight:750;font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${it.kind === 'unassigned' ? esc(it.reference) : `Avance #${esc(it.reference)}`}</div>
-                <div class="small muted">${esc(it.sub)}</div>
-              </div>
-              <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
-                <span class="tabular" style="font-weight:800;font-size:13px;color:#F87171;white-space:nowrap;">${formatMAD(it.amountCents)}</span>
-                ${it.kind === 'unassigned'
-                  ? `<button type="button" class="bl-item-btn" data-rep-assign-btn="1">Affecter</button>`
-                  : `<button type="button" class="bl-item-btn" data-rep-reimb-btn="1">Rembourser</button>`}
-              </div>
-            </div>
-          `).join('')}
-      </div>
-
-      <div class="bl-sec-title">Remboursements reçus (${pool.reimbursements.length})</div>
-      <div class="bl-list-card">
-        ${pool.reimbursements.length === 0
-          ? '<div class="bl-empty">Aucun remboursement enregistré.</div>'
-          : pool.reimbursements.map((r) => `
-            <div class="bl-item" style="cursor:default;">
-              <div class="bl-item-ico green">${icon('CheckCircle2', 16)}</div>
-              <div style="flex:1;min-width:0;">
-                <div style="font-weight:700;font-size:13px;">${formatDateFR(r.date)} · ${esc(r.mode || 'Virement')}</div>
-                ${r.notes ? `<div class="small muted">${esc(r.notes)}</div>` : ''}
-              </div>
-              <div class="tabular" style="font-weight:800;font-size:13px;color:#34D399;white-space:nowrap;">-${formatMAD(r.amountCents)}</div>
-            </div>
-          `).join('')}
-      </div>
-    `;
-  }
-
-  // --- TAB 3: Bilan net (default — full BM-Spend experience preserved) ---
+  // Period-filtered expenses for analytics below ONLY
   const filtered = state.expenses.filter((e) => {
     const dt = e.date || '';
     if (period === 'adv' && selAdv) return e.advanceId === selAdv.id;
@@ -670,38 +658,30 @@ function renderReports() {
   return `
     ${renderHeader()}
     <h1 class="page-title" style="margin-bottom:2px;">Rapports</h1>
-    <div class="small muted" style="margin-bottom:2px;">Synthèse, analyses et exports</div>
-    ${tabsHtml}
+    <div class="small muted" style="margin-bottom:2px;">Avances clôturées, analyses et exports</div>
 
-    <div class="rep-seg">
-      ${[['all', 'Tout'], ['month', 'Ce mois'], ['3m', '3 mois'], ['range', 'Période'], ['adv', 'Avance']].map(([k, l]) => `
-        <button type="button" class="${period === k ? 'active' : ''}" data-rep-period="${k}">${l}</button>
-      `).join('')}
+    <div class="rep-net-card">
+      <div style="min-width:0;">
+        <div class="rep-net-head">
+          <span class="rep-net-title">Balance nette</span>
+          ${netBadge}
+        </div>
+        <div class="rep-net-val" style="color:${netColor};">${netSign}${formatMAD(Math.abs(net))}</div>
+        <div class="rep-net-sub">Avances clôturées uniquement</div>
+      </div>
+      <div class="rep-net-ico">${netIco}</div>
     </div>
 
-    ${period === 'range' ? `
-      <div class="rep-range-bar" id="rep-range-bar">
-        <div>
-          <label>Du</label>
-          ${renderCustomDateInput('rep-date-from', rangeFrom)}
-        </div>
-        <div>
-          <label>Au</label>
-          ${renderCustomDateInput('rep-date-to', rangeTo)}
-        </div>
-      </div>
-    ` : ''}
-
     <div class="rep-kpi-grid">
-      <button type="button" class="rep-kpi-card" data-rep-tab="recover">
-        <div class="rep-kpi-k">À récupérer</div>
-        <div class="rep-kpi-v" style="color:#F87171;">${formatMAD(owed)}</div>
-        <div class="rep-kpi-sub">${pool.unassignedCount > 0 ? `Dont ${pool.unassignedCount} sans avance` : 'Société + sans avance'}</div>
+      <button type="button" class="rep-kpi-card" id="rep-open-recover">
+        <div class="rep-kpi-top"><span class="rep-kpi-k">À récupérer</span><span class="rep-kpi-chev">›</span></div>
+        <div class="rep-kpi-v" style="color:#34D399;">${formatMAD(bal.recoverCents)}</div>
+        <div class="rep-kpi-sub">Clôturées · ${bal.recoverSources.length} avance${bal.recoverSources.length > 1 ? 's' : ''}</div>
       </button>
-      <button type="button" class="rep-kpi-card" data-rep-tab="return">
-        <div class="rep-kpi-k">À restituer</div>
-        <div class="rep-kpi-v" style="color:#60A5FA;">${formatMAD(toReturn)}</div>
-        <div class="rep-kpi-sub">Solde avances actives</div>
+      <button type="button" class="rep-kpi-card" id="rep-open-return">
+        <div class="rep-kpi-top"><span class="rep-kpi-k">À restituer</span><span class="rep-kpi-chev">›</span></div>
+        <div class="rep-kpi-v" style="color:#F87171;">${formatMAD(bal.returnCents)}</div>
+        <div class="rep-kpi-sub">Clôturées · ${bal.returnItems.length} avance${bal.returnItems.length > 1 ? 's' : ''}</div>
       </button>
     </div>
 
@@ -723,6 +703,26 @@ function renderReports() {
         <button type="button" class="btn btn-secondary btn-sm" id="rep-csv" style="min-height:40px;white-space:nowrap;">${icon('Download', 15)} CSV</button>
       </div>
     </div>
+
+    <div class="rep-filter-label">Filtre des analyses ci-dessous</div>
+    <div class="rep-seg" style="margin-top:4px;">
+      ${[['all', 'Tout'], ['month', 'Ce mois'], ['3m', '3 mois'], ['range', 'Période'], ['adv', 'Avance']].map(([k, l]) => `
+        <button type="button" class="${period === k ? 'active' : ''}" data-rep-period="${k}">${l}</button>
+      `).join('')}
+    </div>
+
+    ${period === 'range' ? `
+      <div class="rep-range-bar" id="rep-range-bar">
+        <div>
+          <label>Du</label>
+          ${renderCustomDateInput('rep-date-from', rangeFrom)}
+        </div>
+        <div>
+          <label>Au</label>
+          ${renderCustomDateInput('rep-date-to', rangeTo)}
+        </div>
+      </div>
+    ` : ''}
 
     <div class="card card-compact" style="margin-bottom:12px;">
       <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
@@ -818,7 +818,7 @@ function renderReceiptsCenter() {
       <h1 class="page-title" style="margin:0;">Centre des justificatifs</h1>
     </div>
     <div class="pills-row">
-      ${[['all', 'Toutes'], ['a_justifier', 'À justifier'], ['enregistree', 'Enregistrées'], ['justifiee', 'Justifiées']].map(([k, l]) => `
+      ${[['all', 'Toutes'], ['a_justifier', 'Sans justificatif'], ['enregistree', 'Non justifiées'], ['justifiee', 'Justifiées']].map(([k, l]) => `
         <button class="pill ${filter === k ? 'active' : ''}" data-rec-filter="${k}">${l}</button>
       `).join('')}
     </div>
@@ -831,7 +831,7 @@ function renderReceiptsCenter() {
               <div style="font-weight:600;">${esc(getCategory(e.categoryId).name)} — ${formatMAD(e.amountCents)}</div>
               <div class="small muted">${formatDateFR(e.date)} • ${atts.length} pièce(s)</div>
             </div>
-            <span class="badge ${e.docStatus === 'justifiee' ? 'badge-success' : (e.docStatus === 'a_justifier' ? 'badge-warning' : 'badge-muted')}">${DOC_STATUS_LABELS[e.docStatus] || 'Enregistrée'}</span>
+            <span class="badge ${e.docStatus === 'justifiee' && atts.length > 0 ? 'badge-success' : 'badge-warning'}">${e.docStatus === 'justifiee' && atts.length > 0 ? 'Justifiée' : 'Sans justificatif'}</span>
           </div>
         `;
       }).join('')}
@@ -1442,7 +1442,6 @@ function bindEvents() {
   bindClick('empty-new-adv', () => openAdvanceModal());
   bindClick('home-open-receivables', () => navigate('receivables'));
   bindClick('home-open-return', () => navigate('advances'));
-  bindClick('rep-open-receivables', () => navigate('receivables', { from: 'reports' }));
   bindClick('rec-back', () => navigate(state.routeParams.from === 'reports' ? 'reports' : 'home'));
   bindClick('rec-add-reimb', () => openPersonalReimbursementModal());
   document.querySelectorAll('[data-del-rec-reimb]').forEach((btn) => {
@@ -1611,7 +1610,8 @@ function bindEvents() {
       if (typeof openPersonalReimbursementModal === 'function') openPersonalReimbursementModal();
     };
   });
-  bindClick('rep-open-advances', () => navigate('advances'));
+  bindClick('rep-open-recover', () => openReportsRecoverModal());
+  bindClick('rep-open-return', () => openReportsReturnModal());
   bindClick('rep-advance-filter', () => {
     const curId = state.routeParams.advanceId || '';
     const sortedAdvs = [...state.advances].sort((a, b) => (b.date || '').localeCompare(a.date || ''));
@@ -1652,12 +1652,6 @@ function bindEvents() {
       };
     });
   });
-  const repSheetBtn = document.getElementById('rep-period-sheet-btn');
-  if (repSheetBtn) {
-    repSheetBtn.onclick = () => openPeriodFilterSheet(state.routeParams.period || 'all', (p) => {
-      navigate('reports', { period: p, advanceId: state.routeParams.advanceId || '' });
-    });
-  }
   document.querySelectorAll('[data-rep-period]').forEach((b) => {
     b.onclick = () => {
       const p = b.getAttribute('data-rep-period');
@@ -1723,13 +1717,13 @@ function bindEvents() {
     const adv = getSelectedReportAdvance();
     const list = getReportFilteredExpenses();
     const title = adv ? `Relevé — ${adv.reference}` : 'RELEVE DE FRAIS';
-    const fname = adv ? `Releve-${adv.reference}.pdf` : `BM-SPEND-Releve-${todayISO()}.pdf`;
+    const fname = adv ? `Releve-${adv.reference}.pdf` : `BM-Spend-Releve-${todayISO()}.pdf`;
     openPdfPreviewModal(buildOfficialExpensePdf(list, title, adv), fname, buildOfficialExpensePreviewHtml(list, adv));
   });
   bindClick('rep-pdf-receipts', () => {
     const adv = getSelectedReportAdvance();
     const list = getReportFilteredExpenses();
-    const fname = adv ? `Justificatifs-${adv.reference}.pdf` : `BM-SPEND-Justificatifs-${todayISO()}.pdf`;
+    const fname = adv ? `Justificatifs-${adv.reference}.pdf` : `BM-Spend-Justificatifs-${todayISO()}.pdf`;
     openPdfPreviewModal(buildReceiptsDossierPdf(list), fname, buildReceiptsPreviewHtml(list));
   });
   bindClick('rep-xlsx', () => {
@@ -1737,19 +1731,19 @@ function bindEvents() {
     const rows = [['Date', 'Avance', 'Catégorie', 'Client', 'Lieu', 'N° BT', 'Montant (MAD)', 'Justificatif', 'Statut Admin', 'Observations']];
     getReportFilteredExpenses().forEach((e) => {
       const a = state.advances.find((x) => x.id === e.advanceId);
-      rows.push([formatDateFR(e.date), a ? a.reference : '', getCategory(e.categoryId).name, e.clientName || '', e.location || '', e.btNumber || '', e.amountCents / 100, DOC_STATUS_LABELS[e.docStatus] || 'Enregistrée', ADMIN_STATUS_LABELS[e.adminStatus] || 'En attente', e.notes || '']);
+      rows.push([formatDateFR(e.date), a ? a.reference : '', getCategory(e.categoryId).name, e.clientName || '', e.location || '', e.btNumber || '', e.amountCents / 100, DOC_STATUS_LABELS[e.docStatus] || 'Sans justificatif', ADMIN_STATUS_LABELS[e.adminStatus] || 'En attente', e.notes || '']);
     });
     const blob = SpreadsheetExporter.exportXlsx([{ name: 'Dépenses', rows }]);
-    deliverBlob(blob, adv ? `BM-SPEND-${adv.reference}.xlsx` : `BM-SPEND-Export-${todayISO()}.xlsx`);
+    deliverBlob(blob, adv ? `BM-Spend-${adv.reference}.xlsx` : `BM-Spend-Export-${todayISO()}.xlsx`);
   });
   bindClick('rep-csv', () => {
     const adv = getSelectedReportAdvance();
     const rows = [['Date', 'Avance', 'Catégorie', 'Client', 'Lieu', 'N° BT', 'Montant (MAD)', 'Justificatif', 'Observations']];
     getReportFilteredExpenses().forEach((e) => {
       const a = state.advances.find((x) => x.id === e.advanceId);
-      rows.push([formatDateFR(e.date), a ? a.reference : '', getCategory(e.categoryId).name, e.clientName || '', e.location || '', e.btNumber || '', (e.amountCents / 100).toFixed(2).replace('.', ','), DOC_STATUS_LABELS[e.docStatus] || 'Enregistrée', e.notes || '']);
+      rows.push([formatDateFR(e.date), a ? a.reference : '', getCategory(e.categoryId).name, e.clientName || '', e.location || '', e.btNumber || '', (e.amountCents / 100).toFixed(2).replace('.', ','), DOC_STATUS_LABELS[e.docStatus] || 'Sans justificatif', e.notes || '']);
     });
-    deliverBlob(SpreadsheetExporter.exportCsv(rows), adv ? `BM-SPEND-${adv.reference}.csv` : `BM-SPEND-Export-${todayISO()}.csv`);
+    deliverBlob(SpreadsheetExporter.exportCsv(rows), adv ? `BM-Spend-${adv.reference}.csv` : `BM-Spend-Export-${todayISO()}.csv`);
   });
 
   // Receipts center

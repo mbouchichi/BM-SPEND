@@ -1885,20 +1885,11 @@ function openExpenseModal(opts = {}) {
     for (const f of files) {
       try {
         const comp = await compressImageFile(f);
+        tempAttachments.push({ id: uid('att'), ...comp, createdAt: nowIso(), updatedAt: nowIso() });
+        renderThumbs();
+        saveDraft();
         if (comp.mimeType !== 'application/pdf') {
-          openPhotoEditorModal(comp.dataUrl, {
-            onConfirm: (cropped) => {
-              tempAttachments.push({ id: uid('att'), ...comp, dataUrl: cropped, createdAt: nowIso(), updatedAt: nowIso() });
-              renderThumbs();
-              saveDraft();
-              runAutoOcr(cropped);
-            },
-            onRetake: () => { if (fromCam) document.getElementById('exp-cam-top').click(); }
-          });
-        } else {
-          tempAttachments.push({ id: uid('att'), ...comp, createdAt: nowIso(), updatedAt: nowIso() });
-          renderThumbs();
-          saveDraft();
+          runAutoOcr(comp.dataUrl);
         }
       } catch (err) {
         toast(err.message, 'err');
