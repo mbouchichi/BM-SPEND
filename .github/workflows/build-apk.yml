@@ -1,4 +1,4 @@
-name: Build BM-SPEND Android APK (v5.6)
+name: Build BM-Spend Android APK (v5.8)
 
 on:
   push:
@@ -38,17 +38,21 @@ jobs:
           if [ ! -d "android" ]; then npx cap add android; fi
           npx cap sync android
 
-      - name: Installer les vraies icônes BM-SPEND
+      - name: Installer les vraies icônes BM-Spend
         run: |
           cp -r android-icons/mipmap-* android/app/src/main/res/
           cp android-icons/values/ic_launcher_background.xml android/app/src/main/res/values/ic_launcher_background.xml
 
-      - name: Injecter server_client_id Google OAuth dans strings.xml
+      - name: Configurer le nom BM-Spend et server_client_id dans strings.xml
         run: |
           CLIENT_ID=$(node -e "const c=require('./capacitor.config.json'); console.log(c.plugins?.GoogleAuth?.serverClientId || '')")
           STRINGS="android/app/src/main/res/values/strings.xml"
-          if [ -n "$CLIENT_ID" ] && [ -f "$STRINGS" ] && ! grep -q "server_client_id" "$STRINGS"; then
-            sed -i "s|</resources>|    <string name=\"server_client_id\">$CLIENT_ID</string>\n</resources>|" "$STRINGS"
+          if [ -f "$STRINGS" ]; then
+            sed -i 's|<string name="app_name">[^<]*</string>|<string name="app_name">BM-Spend</string>|g' "$STRINGS"
+            sed -i 's|<string name="title_activity_main">[^<]*</string>|<string name="title_activity_main">BM-Spend</string>|g' "$STRINGS"
+            if [ -n "$CLIENT_ID" ] && ! grep -q "server_client_id" "$STRINGS"; then
+              sed -i "s|</resources>|    <string name=\"server_client_id\">$CLIENT_ID</string>\n</resources>|" "$STRINGS"
+            fi
           fi
 
       - name: Ajouter les permissions CAMERA & USE_BIOMETRIC
@@ -61,10 +65,10 @@ jobs:
             sed -i 's|<application|<uses-permission android:name="android.permission.USE_BIOMETRIC" />\n    <application|' "$MANIFEST"
           fi
 
-      - name: Configurer versionCode (auto) et versionName 5.6
+      - name: Configurer versionCode (auto) et versionName 5.8
         run: |
           sed -i "s/versionCode [0-9]\+/versionCode ${{ github.run_number }}/" android/app/build.gradle
-          sed -i 's/versionName ".*"/versionName "5.6"/' android/app/build.gradle
+          sed -i 's/versionName ".*"/versionName "5.8"/' android/app/build.gradle
 
       - name: Ajouter la dépendance native Google ML Kit Text Recognition
         run: |
@@ -269,10 +273,10 @@ jobs:
             ./gradlew assembleDebug --no-daemon
           fi
 
-      - name: Publier l'APK BM-SPEND v5.6
+      - name: Publier l'APK BM-Spend v5.8
         uses: actions/upload-artifact@v4
         with:
-          name: BM-SPEND-Android-v5.6-APK
+          name: BM-Spend-Android-v5.8-APK
           path: |
             android/app/build/outputs/apk/release/app-release.apk
             android/app/build/outputs/apk/debug/app-debug.apk
