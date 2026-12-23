@@ -32,6 +32,10 @@
       ],
       "serverClientId": "433390128311-bdvlhv2bl5cc11g196q1a6iu2pac4ipl.apps.googleusercontent.com",
       "forceCodeForRefreshToken": true
+    },
+    "LocalNotifications": {
+      "smallIcon": "ic_stat_bmspend",
+      "iconColor": "#34D399"
     }
   }
 }

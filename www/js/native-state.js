@@ -55,6 +55,8 @@ async function syncLocalNotifications() {
         id: NOTIF_ID_DRIVE,
         title: 'BM-Spend — Sauvegarde en attente',
         body: 'Vos dernières dépenses ne sont pas encore envoyées sur Google Drive.',
+        smallIcon: 'ic_stat_bmspend',
+        iconColor: '#34D399',
         schedule: { at: tomorrow }
       });
     }
@@ -72,6 +74,8 @@ async function syncLocalNotifications() {
           id: NOTIF_ID_TRASH,
           title: 'BM-Spend — Corbeille',
           body: `${trashItems.length} élément(s) sera supprimé définitivement dans 2 jours.`,
+          smallIcon: 'ic_stat_bmspend',
+          iconColor: '#34D399',
           schedule: { at: when }
         });
       }

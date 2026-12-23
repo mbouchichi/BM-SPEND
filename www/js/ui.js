@@ -210,15 +210,21 @@ function renderHome() {
       ${mainAdv ? `<button type="button" class="link-btn small" id="bm-recent-open" data-open-adv="${esc(mainAdv.id)}">Ouvrir ›</button>` : ''}
     </div>
     <div class="card card-compact" id="bm-recent-exps">
-      ${recentExps.length === 0 ? '<div class="small muted" style="text-align:center;padding:6px 0;">Aucune dépense sur cette avance.</div>' : recentExps.map((e) => `
+      ${recentExps.length === 0 ? '<div class="small muted" style="text-align:center;padding:6px 0;">Aucune dépense sur cette avance.</div>' : recentExps.map((e) => {
+        const hasAtt = state.attachments.some((a) => a.expenseId === e.id);
+        const isJust = e.docStatus === 'justifiee' && hasAtt;
+        return `
         <div class="list-row" data-open-exp="${esc(e.id)}" style="cursor:pointer;">
           <div style="min-width:0;">
             <div style="font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(getCategory(e.categoryId).name)}${e.clientName ? ` · ${esc(e.clientName)}` : ''}</div>
             <div class="small muted">${formatDateFR(e.date)}${e.btNumber ? ` · ${esc(e.btNumber)}` : ''}${!e.advanceId ? '<span class="bm-unassigned-tag">Sans avance</span>' : ''}</div>
           </div>
-          <div class="tabular" style="font-weight:700;">${formatMAD(e.amountCents)}</div>
-        </div>
-      `).join('')}
+          <div style="text-align:right;flex-shrink:0;">
+            <div class="tabular" style="font-weight:700;">${formatMAD(e.amountCents)}</div>
+            <div style="font-size:10.5px;font-weight:600;margin-top:2px;color:${isJust ? '#34D399' : '#FBBF24'};">${isJust ? 'Justifiée' : 'Non justifiée'}</div>
+          </div>
+        </div>`;
+      }).join('')}
     </div>
   `;
 }
@@ -1417,7 +1423,7 @@ function bindEvents() {
             const list = state.expenses.filter((e) => e.advanceId === adv.id).slice(0, 4);
             recBox.innerHTML = list.length === 0
               ? '<div class="small muted" style="text-align:center;padding:6px 0;">Aucune dépense sur cette avance.</div>'
-              : list.map((e) => `<div class="list-row" data-open-exp="${esc(e.id)}" style="cursor:pointer;"><div style="min-width:0;"><div style="font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(getCategory(e.categoryId).name)}${e.clientName ? ` · ${esc(e.clientName)}` : ''}</div><div class="small muted">${formatDateFR(e.date)}${e.btNumber ? ` · ${esc(e.btNumber)}` : ''}</div></div><div class="tabular" style="font-weight:700;">${formatMAD(e.amountCents)}</div></div>`).join('');
+              : list.map((e) => { const hasAtt = state.attachments.some((a) => a.expenseId === e.id); const isJust = e.docStatus === 'justifiee' && hasAtt; return `<div class="list-row" data-open-exp="${esc(e.id)}" style="cursor:pointer;"><div style="min-width:0;"><div style="font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(getCategory(e.categoryId).name)}${e.clientName ? ` · ${esc(e.clientName)}` : ''}</div><div class="small muted">${formatDateFR(e.date)}${e.btNumber ? ` · ${esc(e.btNumber)}` : ''}</div></div><div style="text-align:right;flex-shrink:0;"><div class="tabular" style="font-weight:700;">${formatMAD(e.amountCents)}</div><div style="font-size:10.5px;font-weight:600;margin-top:2px;color:${isJust ? '#34D399' : '#FBBF24'};">${isJust ? 'Justifiée' : 'Non justifiée'}</div></div></div>`; }).join('');
             recBox.querySelectorAll('[data-open-exp]').forEach((row) => {
               row.onclick = () => {
                 const exp = state.expenses.find((x) => x.id === row.getAttribute('data-open-exp'));
