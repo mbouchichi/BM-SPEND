@@ -1,4 +1,4 @@
-name: Build BM-Spend Android APK (v6.1)
+name: Build BM-Spend Android APK (v6.2)
 
 on:
   push:
@@ -42,6 +42,8 @@ jobs:
         run: |
           cp -r android-icons/mipmap-* android/app/src/main/res/
           cp android-icons/values/ic_launcher_background.xml android/app/src/main/res/values/ic_launcher_background.xml
+          mkdir -p android/app/src/main/res/drawable
+          cp android-icons/drawable/ic_stat_bmspend.xml android/app/src/main/res/drawable/ic_stat_bmspend.xml
 
       - name: Configurer le nom BM-Spend et server_client_id dans strings.xml
         run: |
@@ -65,10 +67,10 @@ jobs:
             sed -i 's|<application|<uses-permission android:name="android.permission.USE_BIOMETRIC" />\n    <application|' "$MANIFEST"
           fi
 
-      - name: Configurer versionCode (auto) et versionName 6.1
+      - name: Configurer versionCode (auto) et versionName 6.2
         run: |
           sed -i "s/versionCode [0-9]\+/versionCode ${{ github.run_number }}/" android/app/build.gradle
-          sed -i 's/versionName ".*"/versionName "6.1"/' android/app/build.gradle
+          sed -i 's/versionName ".*"/versionName "6.2"/' android/app/build.gradle
 
       - name: Ajouter la dépendance native Google ML Kit Text Recognition
         run: |
@@ -273,10 +275,10 @@ jobs:
             ./gradlew assembleDebug --no-daemon
           fi
 
-      - name: Publier l'APK BM-Spend v6.1
+      - name: Publier l'APK BM-Spend v6.2
         uses: actions/upload-artifact@v4
         with:
-          name: BM-Spend-Android-v6.1-APK
+          name: BM-Spend-Android-v6.2-APK
           path: |
             android/app/build/outputs/apk/release/app-release.apk
             android/app/build/outputs/apk/debug/app-debug.apk
