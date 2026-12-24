@@ -988,119 +988,75 @@ function openClientsModal(searchQuery = '') {
 function renderSettings() {
   const prof = state.settings.profile || {};
   const pref = state.settings.preferences || {};
-  const sec = state.settings.security || {};
   const drive = getDriveConfig();
   const driveConfigured = isDriveConnected(drive);
-  const fullName = (prof.fullName || '').trim();
-  const role = (prof.role || '').trim();
-  const profSub = fullName ? (role ? `${fullName} • ${role}` : fullName) : 'Nom, fonction, logo et signature PDF';
-  const themeLbl = pref.theme === 'light' ? 'Clair' : pref.theme === 'auto' ? 'Auto' : 'Sombre';
+  const idSub = (prof.logoDataUrl && prof.signatureDataUrl)
+    ? 'Logo + signature ✓'
+    : (prof.fullName ? prof.fullName.trim() : 'Logo & signature PDF');
   const driveBadge = !driveConfigured
     ? '<span class="set-badge set-b-muted">Non connecté</span>'
     : drive.pendingSync
       ? '<span class="set-badge set-b-warn">En attente</span>'
       : '<span class="set-badge set-b-ok">À jour</span>';
   const driveSub = drive.lastSyncAt
-    ? `Sauvegarde auto · ${formatDateFR(drive.lastSyncAt)}`
-    : 'Sauvegarde auto 1 fois par jour';
+    ? `Synchro · ${formatDateFR(drive.lastSyncAt)}`
+    : (driveConfigured ? 'Connecté' : 'Sauvegarde auto 1 fois par jour');
   const trashDays = pref.trashRetentionDays || 15;
   return `
     ${renderHeader()}
-    <h1 class="page-title" style="margin-bottom:12px;">Réglages</h1>
-
-    <div class="set-sec-label">Activité &amp; référentiels</div>
-    <div class="set-group">
-      <button class="set-row" id="set-clients" type="button">
-        <span class="set-ico set-ico-em">${icon('Building2', 18)}</span>
-        <span class="set-row-text">
-          <span class="set-row-title" style="display:block;">Clients et sites</span>
-          <span class="set-row-sub" style="display:block;">${state.clients.length} client(s) enregistré(s)</span>
-        </span>
-        ${icon('ChevronRight', 16, 'muted')}
-      </button>
-      <button class="set-row" id="set-cats" type="button">
-        <span class="set-ico set-ico-bl">${icon('ClipboardList', 18)}</span>
-        <span class="set-row-text">
-          <span class="set-row-title" style="display:block;">Catégories de dépenses</span>
-          <span class="set-row-sub" style="display:block;">${state.categories.length} catégories actives</span>
-        </span>
-        ${icon('ChevronRight', 16, 'muted')}
-      </button>
-      <button class="set-row" id="set-profile" type="button">
-        <span class="set-ico set-ico-am">${icon('User', 18)}</span>
-        <span class="set-row-text">
-          <span class="set-row-title" style="display:block;">Profil technicien</span>
-          <span class="set-row-sub" style="display:block;">${esc(profSub)}</span>
-        </span>
-        ${icon('ChevronRight', 16, 'muted')}
+    <div class="mn-title-row">
+      <h1 class="page-title" style="margin:0;">Menu</h1>
+      <button type="button" class="mn-gear-btn" id="menu-params-btn" aria-label="Paramètres">
+        ${icon('Settings', 20)}
       </button>
     </div>
 
-    <div class="set-sec-label">Sauvegarde et restauration</div>
-    <div class="set-group">
-      <button class="set-row" id="set-local-backup" type="button">
-        <span class="set-ico set-ico-bl">${icon('Download', 18)}</span>
-        <span class="set-row-text">
-          <span class="set-row-title" style="display:block;">Sauvegarde locale</span>
-          <span class="set-row-sub" style="display:block;">Enregistrer ou restaurer sur le téléphone</span>
-        </span>
-        ${icon('ChevronRight', 16, 'muted')}
+    <div class="mn-quick-grid">
+      <button type="button" class="mn-quick-card" id="set-profile">
+        <span class="mn-quick-ico">${icon('User', 20)}</span>
+        <span class="mn-quick-lbl">Identité &amp; signature</span>
+        <span class="mn-quick-sub">${esc(idSub)}</span>
       </button>
+      <button type="button" class="mn-quick-card" id="set-clients">
+        <span class="mn-quick-ico">${icon('Building2', 20)}</span>
+        <span class="mn-quick-lbl">Clients (${state.clients.length})</span>
+        <span class="mn-quick-sub">Sites &amp; villes</span>
+      </button>
+    </div>
+
+    <div class="set-sec-label">Sauvegarde &amp; données</div>
+    <div class="set-group">
       <button class="set-row" id="set-backup" type="button">
-        <span class="set-ico set-ico-em">${icon('Cloud', 18)}</span>
+        <span class="set-ico set-ico-bl">${icon('Cloud', 18)}</span>
         <span class="set-row-text">
-          <span class="set-row-title" style="display:block;">Sauvegarde Google Drive</span>
+          <span class="set-row-title" style="display:block;">Google Drive</span>
           <span class="set-row-sub" style="display:block;">${esc(driveSub)}</span>
         </span>
         ${driveBadge}
+        ${icon('ChevronRight', 16, 'muted')}
+      </button>
+      <button class="set-row" id="set-local-backup" type="button">
+        <span class="set-ico set-ico-em">${icon('Download', 18)}</span>
+        <span class="set-row-text">
+          <span class="set-row-title" style="display:block;">Sauvegarde sur téléphone</span>
+          <span class="set-row-sub" style="display:block;">Enregistrer ou restaurer une copie</span>
+        </span>
         ${icon('ChevronRight', 16, 'muted')}
       </button>
       <button class="set-row" id="set-trash" type="button">
         <span class="set-ico set-ico-rd">${icon('Trash2', 18)}</span>
         <span class="set-row-text">
           <span class="set-row-title" style="display:block;">Corbeille</span>
-          <span class="set-row-sub" style="display:block;">Vidage automatique après ${trashDays} jours</span>
-        </span>
-        <span class="set-badge set-b-muted">${state.trash.length}</span>
-        ${icon('ChevronRight', 16, 'muted')}
-      </button>
-    </div>
-
-    <div class="set-sec-label">Apparence &amp; sécurité</div>
-    <div class="set-group">
-      <button class="set-row" id="set-theme" type="button">
-        <span class="set-ico set-ico-am">${icon(pref.theme === 'light' ? 'Sun' : 'Moon', 18)}</span>
-        <span class="set-row-text">
-          <span class="set-row-title" style="display:block;">Apparence</span>
-          <span class="set-row-sub" style="display:block;">Thème de l’application</span>
-        </span>
-        <span class="set-badge set-b-muted">${themeLbl}</span>
-        ${icon('ChevronRight', 16, 'muted')}
-      </button>
-      <button class="set-row" id="set-security" type="button">
-        <span class="set-ico set-ico-bl">${icon('LockKeyhole', 18)}</span>
-        <span class="set-row-text">
-          <span class="set-row-title" style="display:block;">Sécurité (Code PIN)</span>
-          <span class="set-row-sub" style="display:block;">Verrouillage automatique</span>
-        </span>
-        <span class="set-badge ${sec.pinEnabled ? 'set-b-ok' : 'set-b-muted'}">${sec.pinEnabled ? 'Actif' : 'Inactif'}</span>
-        ${icon('ChevronRight', 16, 'muted')}
-      </button>
-    </div>
-
-    <div class="set-sec-label">Informations</div>
-    <div class="set-group">
-      <button class="set-row" id="set-about" type="button">
-        <span class="set-ico set-ico-em">${icon('ShieldCheck', 18)}</span>
-        <span class="set-row-text">
-          <span class="set-row-title" style="display:block;">À propos de BM-Spend</span>
-          <span class="set-row-sub" style="display:block;">Version ${APP_VERSION}</span>
+          <span class="set-row-sub" style="display:block;">${state.trash.length} élément${state.trash.length > 1 ? 's' : ''} • vidage auto ${trashDays} j</span>
         </span>
         ${icon('ChevronRight', 16, 'muted')}
       </button>
     </div>
 
-    <div class="small muted" style="text-align:center;margin-top:16px;">BM-Spend v${APP_VERSION} • Développeur : <strong>BOUCHICHI Mohamed</strong></div>
+    <div class="small muted" style="text-align:center;margin-top:16px;line-height:1.5;">
+      BM-Spend v${APP_VERSION}<br />
+      Développeur : <strong>BOUCHICHI Mohamed</strong>
+    </div>
   `;
 }
 
@@ -1109,7 +1065,7 @@ function renderClientsPage() {
   const filtered = state.clients.filter((c) => !q || `${c.name} ${c.city || ''}`.toLowerCase().includes(q));
   return `
     <div class="header-bar">
-      <button class="btn btn-secondary btn-sm" id="clients-back-btn" type="button">${icon('ArrowLeft', 16)} Réglages</button>
+      <button class="btn btn-secondary btn-sm" id="clients-back-btn" type="button">${icon('ArrowLeft', 16)} Menu</button>
       <button class="btn btn-primary btn-sm" id="cp-add-btn" type="button">${icon('Plus', 16)} Client</button>
     </div>
     <h1 class="page-title" style="margin:8px 0 12px;">Clients et sites (${state.clients.length})</h1>
@@ -1151,7 +1107,7 @@ function renderBottomNav() {
           <span>Ajouter</span>
         </button>
         <button class="nav-item ${r === 'reports' ? 'active' : ''}" data-nav="reports">${icon('ChartNoAxesColumnIncreasing', 20)}<span>Rapports</span></button>
-        <button class="nav-item ${r === 'settings' || r === 'clients' ? 'active' : ''}" data-nav="settings">${icon('Settings', 20)}<span>Réglages</span></button>
+        <button class="nav-item ${r === 'settings' || r === 'clients' ? 'active' : ''}" data-nav="settings">${icon('Settings', 20)}<span>Menu</span></button>
       </div>
     </nav>
   `;
@@ -1252,7 +1208,7 @@ function render() {
             state.pinInput = '';
             await BMDB.put('settings', state.settings);
             closeModal();
-            toast('Code PIN réinitialisé. Vous pouvez en définir un nouveau dans Réglages.', 'ok');
+            toast('Code PIN réinitialisé. Vous pouvez en définir un nouveau dans Menu → Paramètres.', 'ok');
             render();
           };
         } else {
@@ -1507,7 +1463,7 @@ function bindEvents() {
     const retDays = state.settings.preferences?.trashRetentionDays || 15;
     showModal(`Supprimer ${a.reference}`, `
       <p>Déplacer l’avance <strong>${esc(a.reference)}</strong> (${formatMAD(a.initialAmountCents)}) vers la corbeille ?</p>
-      <p class="small muted">Vous pourrez la restaurer pendant ${retDays} jours depuis Réglages → Corbeille.</p>
+      <p class="small muted">Vous pourrez la restaurer pendant ${retDays} jours depuis Menu → Corbeille.</p>
     `, `
       <button class="btn btn-secondary" style="flex:1" id="del-adv-cancel">Annuler</button>
       <button class="btn btn-danger" style="flex:2" id="del-adv-confirm">${icon('Trash2', 16)} Mettre à la corbeille</button>
@@ -1823,14 +1779,14 @@ function bindEvents() {
     };
   });
 
-  bindClick('set-theme', async () => {
+  window.__openThemeModal = async () => {
     const order = ['dark', 'light', 'auto'];
     const next = order[(order.indexOf(state.settings.preferences.theme || 'dark') + 1) % order.length];
     state.settings.preferences.theme = next;
     await BMDB.put('settings', state.settings);
     applyTheme();
     render();
-  });
+  };
 
   function openClientFormModal(editClient = null) {
     showModal(editClient ? 'Modifier le client' : 'Ajouter un client', `
@@ -1981,7 +1937,7 @@ function bindEvents() {
   }
   bindClick('set-cats', openCategoriesModal);
 
-  bindClick('set-security', () => {
+  window.__openSecurityModal = () => {
     const sec = state.settings.security || {};
     const hasRec = !!(sec.recoveryHash && sec.recoveryQuestion);
     const curLockMin = sec.autoLockMinutes || 5;
@@ -2047,8 +2003,8 @@ function bindEvents() {
         <label class="set-row" style="cursor:pointer;">
           <span class="set-ico set-ico-am">${icon('ShieldCheck', 18)}</span>
           <span class="set-row-text">
-            <span class="set-row-title" style="display:block;">Masquer l’écran (FLAG_SECURE)</span>
-            <span class="set-row-sub" style="display:block;">Bloque les captures et l’aperçu multitâche</span>
+            <span class="set-row-title" style="display:block;">Bloquer les captures d’écran</span>
+            <span class="set-row-sub" style="display:block;">Empêche captures et enregistrements</span>
           </span>
           <input type="checkbox" id="sec-flag-toggle" ${sec.flagSecure ? 'checked' : ''} style="width:18px;height:18px;accent-color:var(--btn-primary);" />
         </label>
@@ -2162,7 +2118,7 @@ function bindEvents() {
         closeModal(); toast('Code PIN désactivé.', 'ok'); render();
       };
     }
-  });
+  };
 
   bindClick('set-local-backup', openLocalBackupModal);
   bindClick('set-backup', openBackupModal);
@@ -2240,29 +2196,96 @@ function bindEvents() {
     });
   });
 
-  bindClick('set-about', async () => {
-    let est = 'Indisponible';
-    let persisted = false;
-    if (navigator.storage && navigator.storage.estimate) {
-      const q = await navigator.storage.estimate();
-      est = `${((q.usage || 0) / 1048576).toFixed(2)} Mo / ${((q.quota || 0) / 1048576).toFixed(0)} Mo`;
-    }
-    if (navigator.storage && navigator.storage.persisted) {
-      persisted = await navigator.storage.persisted();
-    }
+  const openAboutModal = () => {
     const attBytes = state.attachments.reduce((s, a) => s + (a.size || (a.dataUrl ? Math.round(a.dataUrl.length * 0.75) : 0)), 0);
-    const lastBk = state.backupHistory[0];
-    const driveCfgAbout = getDriveConfig();
     showModal('À propos de BM-Spend', `
-      <p class="small muted" style="margin-top:0;"><strong>BM-Spend v${APP_VERSION}</strong> — Gestion personnelle des avances et dépenses professionnelles (Application Android).</p>
-      <div class="card card-compact" style="margin-bottom:12px;">
-        <div class="list-row"><span class="muted">Développeur</span><strong>BOUCHICHI Mohamed</strong></div>
-        <div class="list-row"><span class="muted">Version</span><strong>${APP_VERSION}</strong></div>
-        <div class="list-row"><span class="muted">Stockage local</span><strong>${persisted ? 'Persistant' : 'Standard'}</strong></div>
-        <div class="list-row"><span class="muted">Justificatifs</span><strong class="tabular">${(attBytes / 1048576).toFixed(2)} Mo</strong></div>
-        <div class="list-row" style="border-bottom:none;"><span class="muted">Dernière synchro Drive</span><strong>${driveCfgAbout.lastSyncAt ? formatDateFR(driveCfgAbout.lastSyncAt) : 'Aucune'}</strong></div>
+      <div style="text-align:center;margin-bottom:12px;">
+        <div class="brand-logo" style="width:48px;height:48px;border-radius:14px;margin:0 auto 8px;">
+          <img src="icons/icon-192.png" alt="BM-Spend" style="width:100%;height:100%;object-fit:cover;border-radius:inherit;display:block;" />
+        </div>
+        <div style="font-size:18px;font-weight:800;">BM-Spend</div>
+        <div class="small muted" style="margin-top:2px;">Version ${APP_VERSION} · <strong style="color:var(--accent);">100 % hors ligne</strong></div>
+      </div>
+      <div class="card card-compact" style="margin-bottom:8px;">
+        <div class="list-row"><span class="muted">Auteur</span><strong>BOUCHICHI Mohamed</strong></div>
+        <div class="list-row"><span class="muted">Devise</span><strong>MAD / DH</strong></div>
+        <div class="list-row"><span class="muted">Langue</span><strong>Français</strong></div>
+        <div class="list-row"><span class="muted">Stockage</span><strong>Sur téléphone (${(attBytes / 1048576).toFixed(2)} Mo)</strong></div>
+        <div class="list-row" style="border-bottom:none;"><span class="muted">Confidentialité</span><strong style="color:#34D399;">Zéro pub · Zéro suivi</strong></div>
+      </div>
+      <div class="mn-about-chips">
+        <div class="mn-about-chip">Avances uniques</div>
+        <div class="mn-about-chip">Scan &amp; Bons</div>
+        <div class="mn-about-chip">PDF A4</div>
       </div>
     `, `<button type="button" class="btn btn-secondary btn-block" data-close-modal="1">Fermer</button>`);
+  };
+  bindClick('set-about', openAboutModal);
+
+  bindClick('menu-params-btn', () => {
+    const pref = state.settings.preferences || {};
+    const sec = state.settings.security || {};
+    const themeLbl = pref.theme === 'light' ? 'Clair' : pref.theme === 'auto' ? 'Auto' : 'Sombre';
+    showModal('Paramètres', `
+      <div class="set-sec-label" style="margin-top:2px;">Sécurité</div>
+      <div class="set-group" style="margin-bottom:12px;">
+        <button class="set-row" id="mp-security" type="button">
+          <span class="set-ico set-ico-bl">${icon('LockKeyhole', 18)}</span>
+          <span class="set-row-text">
+            <span class="set-row-title" style="display:block;">PIN &amp; Biométrie</span>
+            <span class="set-row-sub" style="display:block;">Verrouillage et confidentialité</span>
+          </span>
+          <span class="set-badge ${sec.pinEnabled ? 'set-b-ok' : 'set-b-muted'}">${sec.pinEnabled ? 'ON' : 'OFF'}</span>
+          ${icon('ChevronRight', 16, 'muted')}
+        </button>
+      </div>
+      <div class="set-sec-label">Personnalisation</div>
+      <div class="set-group" style="margin-bottom:12px;">
+        <button class="set-row" id="mp-cats" type="button">
+          <span class="set-ico set-ico-bl">${icon('ClipboardList', 18)}</span>
+          <span class="set-row-text">
+            <span class="set-row-title" style="display:block;">Catégories</span>
+            <span class="set-row-sub" style="display:block;">${state.categories.length} catégorie(s) actives</span>
+          </span>
+          ${icon('ChevronRight', 16, 'muted')}
+        </button>
+        <button class="set-row" id="mp-theme" type="button">
+          <span class="set-ico set-ico-am">${icon(pref.theme === 'light' ? 'Sun' : 'Moon', 18)}</span>
+          <span class="set-row-text">
+            <span class="set-row-title" style="display:block;">Apparence</span>
+            <span class="set-row-sub" style="display:block;">Thème de l’application</span>
+          </span>
+          <span class="set-badge set-b-muted">${themeLbl}</span>
+          ${icon('ChevronRight', 16, 'muted')}
+        </button>
+      </div>
+      <div class="set-sec-label">Application</div>
+      <div class="set-group" style="margin-bottom:0;">
+        <button class="set-row" id="mp-about" type="button">
+          <span class="set-ico set-ico-em">${icon('ShieldCheck', 18)}</span>
+          <span class="set-row-text">
+            <span class="set-row-title" style="display:block;">À propos de BM-Spend</span>
+            <span class="set-row-sub" style="display:block;">Version ${APP_VERSION}</span>
+          </span>
+          ${icon('ChevronRight', 16, 'muted')}
+        </button>
+      </div>
+    `, `<button type="button" class="btn btn-secondary btn-block" data-close-modal="1">Fermer</button>`);
+
+    const openTarget = (fn) => { closeModal(); setTimeout(fn, 60); };
+    document.getElementById('mp-security')?.addEventListener('click', () => {
+      openTarget(() => {
+        const tmp = document.createElement('button');
+        tmp.id = 'set-security';
+        // Trigger existing security modal cleanly by navigating to hidden trigger helper
+        if (typeof window.__openSecurityModal === 'function') window.__openSecurityModal();
+      });
+    });
+    document.getElementById('mp-cats')?.addEventListener('click', () => openTarget(openCategoriesModal));
+    document.getElementById('mp-theme')?.addEventListener('click', () => {
+      openTarget(() => { if (typeof window.__openThemeModal === 'function') window.__openThemeModal(); });
+    });
+    document.getElementById('mp-about')?.addEventListener('click', () => openTarget(openAboutModal));
   });
 }
 

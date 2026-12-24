@@ -1133,6 +1133,35 @@
   .rep-range-bar label {
     display: block; font-size: 10.5px; font-weight: 650; color: var(--text-muted); margin-bottom: 4px;
   }
+  /* === v6.3 Menu v2 (harmonisé BM-Spend) === */
+  .mn-title-row { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }
+  .mn-gear-btn {
+    width: 40px; height: 40px; border-radius: 12px;
+    background: var(--bg-card); border: 1px solid var(--border);
+    color: var(--text); display: flex; align-items: center; justify-content: center;
+    cursor: pointer; flex-shrink: 0;
+  }
+  .mn-quick-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 16px; }
+  .mn-quick-card {
+    background: var(--bg-card); border: 1px solid var(--border);
+    border-radius: 18px; padding: 17px 10px 14px;
+    display: flex; flex-direction: column; align-items: center; gap: 8px;
+    color: var(--text); cursor: pointer; text-align: center;
+  }
+  .mn-quick-ico {
+    width: 40px; height: 40px; border-radius: 12px;
+    background: rgba(94,114,235,0.16); color: #8EA0F8;
+    display: flex; align-items: center; justify-content: center;
+  }
+  :root[data-theme="light"] .mn-quick-ico { background: rgba(79,99,231,0.12); color: #3B4CC0; }
+  .mn-quick-lbl { font-size: 13px; font-weight: 700; }
+  .mn-quick-sub { font-size: 11px; color: var(--text-muted); margin-top: -4px; }
+  .mn-about-chips { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 10px; }
+  .mn-about-chip {
+    background: rgba(94,114,235,0.14); color: #8EA0F8;
+    border-radius: 10px; padding: 7px 4px; font-size: 10.5px; font-weight: 700; text-align: center;
+  }
+  :root[data-theme="light"] .mn-about-chip { background: rgba(79,99,231,0.11); color: #3B4CC0; }
   /* === v6.0 Rapports — Balance nette & indicateurs clôturés === */
   .rep-net-card {
     background: var(--bg-card); border: 1px solid var(--border);

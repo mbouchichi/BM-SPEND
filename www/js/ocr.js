@@ -646,7 +646,7 @@ async function runMlKitOcrNative(dataUrl) {
       clearTimeout(timer);
       try { delete window[cbName]; } catch (_) {}
       if (ok) resolve(String(textOrErr || ''));
-      else reject(new Error(String(textOrErr || 'Erreur ML Kit')));
+      else reject(new Error(String(textOrErr || 'Lecture automatique impossible')));
     };
     try {
       bridge.recognizeText(dataUrl, cbName);
@@ -661,7 +661,7 @@ async function runMlKitOcrNative(dataUrl) {
 async function runOcrOnImage(dataUrl, onProgress = null) {
   if (typeof window !== 'undefined' && window.BMSpendSecure && typeof window.BMSpendSecure.recognizeText === 'function') {
     try {
-      if (onProgress) onProgress('Lecture rapide ML Kit...', 35);
+      if (onProgress) onProgress('Lecture du ticket en cours...', 35);
       const mlText = await runMlKitOcrNative(dataUrl);
       if (mlText && mlText.trim().length > 2) {
         if (onProgress) onProgress('Analyse terminée', 100);
