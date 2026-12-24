@@ -1353,7 +1353,7 @@ async function downloadDriveAttachments(lightList, token, onProgress = null) {
 function openLocalBackupModal() {
   const approxBytes = state.attachments.reduce((acc, a) => acc + (a && a.dataUrl ? Math.round(a.dataUrl.length * 0.75) : (a?.size || 0)), 0);
   const mbStr = (approxBytes / 1048576).toFixed(1);
-  showModal('Sauvegarde locale', `
+  showModal('Sauvegarde sur téléphone', `
     <div class="card card-compact" style="margin-bottom:14px;">
       <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:10px;">
         <div style="background:var(--bg-input);border:1px solid var(--border);border-radius:10px;padding:7px 8px;text-align:center;">
@@ -1425,7 +1425,7 @@ function openLocalBackupModal() {
         const filename = `BM-SPEND-Sauvegarde-${todayISO()}.json`;
         const blob = new Blob([JSON.stringify(pkg)], { type: 'application/json' });
         await deliverBlob(blob, filename, filename);
-        toast(`Sauvegarde locale prête (${state.attachments.length} justificatif(s) inclus).`, 'ok');
+        toast(`Sauvegarde sur téléphone prête (${state.attachments.length} justificatif(s) inclus).`, 'ok');
       } catch (err) {
         toast(`Erreur lors de l'export local : ${err?.message || 'inconnue'}`, 'err');
       } finally {

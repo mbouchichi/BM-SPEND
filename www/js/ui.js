@@ -1718,16 +1718,17 @@ function bindEvents() {
     const p = state.settings.profile;
     let logoUrl = p.logoDataUrl || '';
     let sigUrl = p.signatureDataUrl || '';
-    showModal('Profil du technicien', `
+    let sigPadDirty = false;
+    showModal('Identité & signature', `
       <div class="field"><label>Nom et prénom</label><input class="input" id="pr-name" value="${esc(p.fullName)}" /></div>
       <div class="field"><label>Entreprise</label><input class="input" id="pr-comp" value="${esc(p.company)}" /></div>
       <div class="field"><label>Fonction</label><input class="input" id="pr-role" value="${esc(p.role)}" /></div>
       <div class="field">
-        <label>Logo de l’entreprise (PNG / JPG pour le relevé PDF)</label>
+        <label>Logo de l’entreprise (affiché sur le relevé)</label>
         <div style="display:flex;gap:8px;align-items:center;">
           <div class="btn btn-secondary btn-sm file-overlay-btn" style="flex:1;">
             <input type="file" accept="image/png,image/jpeg,image/*" id="pr-logo" class="file-overlay-input" />
-            ${icon('Images', 16)} Choisir le logo PNG
+            ${icon('Images', 16)} Choisir un logo
           </div>
           <button type="button" class="btn btn-secondary btn-sm" id="pr-logo-del" style="color:var(--error);display:${logoUrl ? 'inline-flex' : 'none'};">${icon('Trash2', 15)}</button>
         </div>
@@ -1736,13 +1737,24 @@ function bindEvents() {
         </div>
       </div>
       <div class="field">
-        <label>Signature du technicien (PNG / JPG pour le relevé PDF)</label>
-        <div style="display:flex;gap:8px;align-items:center;">
+        <label>Signature (affichée sur le relevé)</label>
+        <div style="display:flex;gap:8px;align-items:center;margin-bottom:8px;">
           <div class="btn btn-secondary btn-sm file-overlay-btn" style="flex:1;">
             <input type="file" accept="image/png,image/jpeg,image/*" id="pr-sig" class="file-overlay-input" />
-            ${icon('Pencil', 16)} Choisir la signature PNG
+            ${icon('Images', 15)} Image galerie
           </div>
+          <button type="button" class="btn btn-secondary btn-sm" id="pr-sig-draw-toggle" style="flex:1;">
+            ${icon('Pencil', 15)} Signer au doigt
+          </button>
           <button type="button" class="btn btn-secondary btn-sm" id="pr-sig-del" style="color:var(--error);display:${sigUrl ? 'inline-flex' : 'none'};">${icon('Trash2', 15)}</button>
+        </div>
+        <div id="pr-sig-pad-wrap" style="display:none;background:#fff;border:1px solid var(--border);border-radius:12px;padding:8px;">
+          <div style="font-size:11px;color:#64748B;text-align:center;margin-bottom:6px;">Dessinez votre signature ci-dessous</div>
+          <canvas id="pr-sig-canvas" width="520" height="180" style="width:100%;height:120px;touch-action:none;border:1px dashed #CBD5E1;border-radius:8px;background:#F8FAFC;display:block;cursor:crosshair;"></canvas>
+          <div style="display:flex;gap:8px;margin-top:8px;">
+            <button type="button" class="btn btn-secondary btn-sm" id="pr-sig-clear" style="flex:1;">Effacer</button>
+            <button type="button" class="btn btn-primary btn-sm" id="pr-sig-apply" style="flex:2;">Valider la signature</button>
+          </div>
         </div>
         <div id="pr-sig-prev" style="margin-top:8px;display:${sigUrl ? 'flex' : 'none'};background:#fff;border-radius:10px;padding:8px;justify-content:center;">
           <img id="pr-sig-img" src="${esc(sigUrl)}" alt="Signature" style="max-height:56px;max-width:100%;object-fit:contain;" />
@@ -1762,9 +1774,74 @@ function bindEvents() {
     };
     document.getElementById('pr-logo-del').onclick = () => { logoUrl = ''; refreshPrev('logo', ''); };
     document.getElementById('pr-sig').onchange = async (e) => {
-      if (e.target.files[0]) { sigUrl = (await compressImageFile(e.target.files[0], 0.92)).dataUrl; refreshPrev('sig', sigUrl); }
+      if (e.target.files[0]) {
+        sigUrl = (await compressImageFile(e.target.files[0], 0.92)).dataUrl;
+        sigPadDirty = false;
+        refreshPrev('sig', sigUrl);
+        document.getElementById('pr-sig-pad-wrap').style.display = 'none';
+      }
     };
-    document.getElementById('pr-sig-del').onclick = () => { sigUrl = ''; refreshPrev('sig', ''); };
+    document.getElementById('pr-sig-del').onclick = () => { sigUrl = ''; sigPadDirty = false; refreshPrev('sig', ''); };
+
+    // Finger-drawing signature pad
+    const padWrap = document.getElementById('pr-sig-pad-wrap');
+    const canvas = document.getElementById('pr-sig-canvas');
+    const ctx = canvas.getContext('2d');
+    let drawing = false;
+    ctx.strokeStyle = '#0F172A';
+    ctx.lineWidth = 3.2;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    const getCanvasPos = (ev) => {
+      const rect = canvas.getBoundingClientRect();
+      const src = ev.touches && ev.touches[0] ? ev.touches[0] : ev;
+      return {
+        x: (src.clientX - rect.left) * (canvas.width / rect.width),
+        y: (src.clientY - rect.top) * (canvas.height / rect.height)
+      };
+    };
+    const startDraw = (ev) => {
+      ev.preventDefault();
+      drawing = true;
+      const pos = getCanvasPos(ev);
+      ctx.beginPath();
+      ctx.moveTo(pos.x, pos.y);
+    };
+    const moveDraw = (ev) => {
+      if (!drawing) return;
+      ev.preventDefault();
+      const pos = getCanvasPos(ev);
+      ctx.lineTo(pos.x, pos.y);
+      ctx.stroke();
+      sigPadDirty = true;
+    };
+    const endDraw = () => { drawing = false; };
+    canvas.addEventListener('pointerdown', startDraw);
+    canvas.addEventListener('pointermove', moveDraw);
+    canvas.addEventListener('pointerup', endDraw);
+    canvas.addEventListener('pointercancel', endDraw);
+    canvas.addEventListener('pointerleave', endDraw);
+    canvas.addEventListener('touchstart', startDraw, { passive: false });
+    canvas.addEventListener('touchmove', moveDraw, { passive: false });
+    canvas.addEventListener('touchend', endDraw);
+
+    document.getElementById('pr-sig-draw-toggle').onclick = () => {
+      const show = padWrap.style.display === 'none';
+      padWrap.style.display = show ? 'block' : 'none';
+      if (show) padWrap.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    };
+    document.getElementById('pr-sig-clear').onclick = () => {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      sigPadDirty = false;
+    };
+    document.getElementById('pr-sig-apply').onclick = () => {
+      if (!sigPadDirty) { toast('Dessinez votre signature avant de valider.', 'warn'); return; }
+      sigUrl = canvas.toDataURL('image/png');
+      refreshPrev('sig', sigUrl);
+      padWrap.style.display = 'none';
+      toast('Signature prête.', 'ok');
+    };
 
     document.getElementById('pr-save').onclick = async () => {
       state.settings.profile = {
@@ -1775,7 +1852,7 @@ function bindEvents() {
         signatureDataUrl: sigUrl
       };
       await BMDB.put('settings', state.settings);
-      closeModal(); toast('Profil enregistré.', 'ok'); render();
+      closeModal(); toast('Identité et signature enregistrées.', 'ok'); render();
     };
   });
 
@@ -1878,7 +1955,21 @@ function bindEvents() {
     };
   });
 
-  function openCategoriesModal() {
+  const PDF_COL_LABELS = {
+    autres: 'Autres',
+    carburant: 'Carburant',
+    hotel: 'Hôtel',
+    repas: 'Repas',
+    peage_parking: 'Péage / Parking'
+  };
+
+  function openCategoriesModal(returnToParams = false) {
+    const closeBack = () => {
+      closeModal();
+      if (returnToParams && typeof window.__openMenuParamsModal === 'function') {
+        setTimeout(() => window.__openMenuParamsModal(), 40);
+      }
+    };
     showModal('Catégories de dépenses', `
       ${state.categories.map((c) => `
         <div class="list-row">
@@ -1886,7 +1977,7 @@ function bindEvents() {
             <span style="color:var(--accent);">${icon(c.icon || 'Ellipsis', 18)}</span>
             <div>
               <div style="font-weight:600;">${esc(c.name)}</div>
-              <div class="small muted">Colonne PDF : ${esc(c.pdfColumn)}</div>
+              <div class="small muted">Relevé : ${esc(PDF_COL_LABELS[c.pdfColumn] || c.pdfColumn)}</div>
             </div>
           </div>
           <button type="button" class="btn btn-danger btn-sm" data-del-cat="${esc(c.id)}" aria-label="Supprimer ${esc(c.name)}" ${state.categories.length <= 1 ? 'disabled' : ''}>
@@ -1896,18 +1987,21 @@ function bindEvents() {
       `).join('')}
       <hr style="border:none;border-top:1px solid var(--border);margin:12px 0;" />
       <div class="field"><label>Nouvelle catégorie</label><input class="input" id="nc-name" placeholder="Ex : Outillage" /></div>
-      <div class="field"><label>Colonne du relevé officiel</label>
+      <div class="field"><label>Colonne du relevé</label>
         ${renderCustomSelect('nc-col', [{ value: 'autres', label: 'Autres' }, { value: 'carburant', label: 'Carburant' }, { value: 'hotel', label: 'Hôtel' }, { value: 'repas', label: 'Repas' }, { value: 'peage_parking', label: 'Péage / Parking' }], 'autres')}
       </div>
       <button class="btn btn-primary btn-block" id="nc-add">Ajouter la catégorie</button>
-    `, `<button type="button" class="btn btn-secondary btn-block" data-close-modal="1">Fermer</button>`);
+    `, `<button type="button" class="btn btn-secondary btn-block" id="cats-close-btn">${returnToParams ? 'Retour' : 'Fermer'}</button>`);
+    document.getElementById('cats-close-btn').onclick = closeBack;
+    const xBtn = document.getElementById('modal-close-btn');
+    if (xBtn && returnToParams) xBtn.onclick = closeBack;
     document.getElementById('nc-add').onclick = async () => {
       const name = document.getElementById('nc-name').value.trim();
       const pdfColumn = document.getElementById('nc-col').value;
       if (!name) { toast('Veuillez saisir un nom de catégorie.', 'err'); return; }
       const t = nowIso();
       await BMDB.put('categories', { id: uid('cat'), name, icon: 'Ellipsis', pdfColumn, builtin: false, order: state.categories.length + 1, createdAt: t, updatedAt: t });
-      await loadState(); toast('Catégorie ajoutée.', 'ok'); render(); openCategoriesModal();
+      await loadState(); toast('Catégorie ajoutée.', 'ok'); render(); openCategoriesModal(returnToParams);
     };
     document.querySelectorAll('[data-del-cat]').forEach((b) => {
       b.onclick = () => {
@@ -1937,8 +2031,14 @@ function bindEvents() {
   }
   bindClick('set-cats', openCategoriesModal);
 
-  window.__openSecurityModal = () => {
+  window.__openSecurityModal = (returnToParams = false) => {
     const sec = state.settings.security || {};
+    const closeBackSec = () => {
+      closeModal();
+      if (returnToParams && typeof window.__openMenuParamsModal === 'function') {
+        setTimeout(() => window.__openMenuParamsModal(), 40);
+      }
+    };
     const hasRec = !!(sec.recoveryHash && sec.recoveryQuestion);
     const curLockMin = sec.autoLockMinutes || 5;
     showModal('Sécurité & Code PIN', `
@@ -2026,14 +2126,19 @@ function bindEvents() {
         </label>
       </div>
 
-      <button class="btn btn-primary btn-block" id="sec-save-pin" style="margin-bottom:8px;">${sec.pinEnabled ? 'Enregistrer les modifications' : 'Activer le code PIN'}</button>
       ${sec.pinEnabled ? `
-        <div style="display:flex;gap:8px;">
+        <div style="display:flex;gap:8px;margin-top:4px;">
           <button class="btn btn-secondary" id="sec-lock-now" style="flex:1;">Verrouiller</button>
           <button class="btn btn-danger" id="sec-disable-pin" style="flex:1;">Désactiver</button>
         </div>
       ` : ''}
-    `, `<button type="button" class="btn btn-secondary btn-block" data-close-modal="1">Fermer</button>`);
+    `, `
+      <button type="button" class="btn btn-secondary" style="flex:1;" id="sec-close-btn">${returnToParams ? 'Retour' : 'Fermer'}</button>
+      <button type="button" class="btn btn-primary" style="flex:2;" id="sec-save-pin">${sec.pinEnabled ? 'Enregistrer' : 'Activer le code PIN'}</button>
+    `);
+    document.getElementById('sec-close-btn').onclick = closeBackSec;
+    const secX = document.getElementById('modal-close-btn');
+    if (secX && returnToParams) secX.onclick = closeBackSec;
 
     const notifTog = document.getElementById('sec-notif-toggle');
     if (notifTog) notifTog.onchange = async (e) => {
@@ -2106,7 +2211,7 @@ function bindEvents() {
       }
       state.settings.security = nextSec;
       await BMDB.put('settings', state.settings);
-      closeModal(); toast('Paramètres de sécurité enregistrés.', 'ok'); render();
+      toast('Paramètres de sécurité enregistrés.', 'ok'); render(); closeBackSec();
     };
 
     if (sec.pinEnabled) {
@@ -2115,7 +2220,7 @@ function bindEvents() {
         if (!(await verifyCurrentPin())) return;
         state.settings.security = { ...sec, pinEnabled: false, pinHash: '', pinSalt: '', pinLength: null, failedAttempts: 0, lockUntil: 0 };
         await BMDB.put('settings', state.settings);
-        closeModal(); toast('Code PIN désactivé.', 'ok'); render();
+        toast('Code PIN désactivé.', 'ok'); render(); closeBackSec();
       };
     }
   };
@@ -2196,7 +2301,13 @@ function bindEvents() {
     });
   });
 
-  const openAboutModal = () => {
+  const openAboutModal = (returnToParams = false) => {
+    const closeBackAbout = () => {
+      closeModal();
+      if (returnToParams && typeof window.__openMenuParamsModal === 'function') {
+        setTimeout(() => window.__openMenuParamsModal(), 40);
+      }
+    };
     const attBytes = state.attachments.reduce((s, a) => s + (a.size || (a.dataUrl ? Math.round(a.dataUrl.length * 0.75) : 0)), 0);
     showModal('À propos de BM-Spend', `
       <div style="text-align:center;margin-bottom:12px;">
@@ -2218,11 +2329,14 @@ function bindEvents() {
         <div class="mn-about-chip">Scan &amp; Bons</div>
         <div class="mn-about-chip">PDF A4</div>
       </div>
-    `, `<button type="button" class="btn btn-secondary btn-block" data-close-modal="1">Fermer</button>`);
+    `, `<button type="button" class="btn btn-secondary btn-block" id="about-close-btn">${returnToParams ? 'Retour' : 'Fermer'}</button>`);
+    document.getElementById('about-close-btn').onclick = closeBackAbout;
+    const aboutX = document.getElementById('modal-close-btn');
+    if (aboutX && returnToParams) aboutX.onclick = closeBackAbout;
   };
-  bindClick('set-about', openAboutModal);
+  bindClick('set-about', () => openAboutModal(false));
 
-  bindClick('menu-params-btn', () => {
+  window.__openMenuParamsModal = () => {
     const pref = state.settings.preferences || {};
     const sec = state.settings.security || {};
     const themeLbl = pref.theme === 'light' ? 'Clair' : pref.theme === 'auto' ? 'Auto' : 'Sombre';
@@ -2274,19 +2388,18 @@ function bindEvents() {
 
     const openTarget = (fn) => { closeModal(); setTimeout(fn, 60); };
     document.getElementById('mp-security')?.addEventListener('click', () => {
-      openTarget(() => {
-        const tmp = document.createElement('button');
-        tmp.id = 'set-security';
-        // Trigger existing security modal cleanly by navigating to hidden trigger helper
-        if (typeof window.__openSecurityModal === 'function') window.__openSecurityModal();
-      });
+      openTarget(() => { if (typeof window.__openSecurityModal === 'function') window.__openSecurityModal(true); });
     });
-    document.getElementById('mp-cats')?.addEventListener('click', () => openTarget(openCategoriesModal));
-    document.getElementById('mp-theme')?.addEventListener('click', () => {
-      openTarget(() => { if (typeof window.__openThemeModal === 'function') window.__openThemeModal(); });
+    document.getElementById('mp-cats')?.addEventListener('click', () => openTarget(() => openCategoriesModal(true)));
+    document.getElementById('mp-theme')?.addEventListener('click', async () => {
+      if (typeof window.__openThemeModal === 'function') {
+        await window.__openThemeModal();
+        window.__openMenuParamsModal();
+      }
     });
-    document.getElementById('mp-about')?.addEventListener('click', () => openTarget(openAboutModal));
-  });
+    document.getElementById('mp-about')?.addEventListener('click', () => openTarget(() => openAboutModal(true)));
+  };
+  bindClick('menu-params-btn', () => window.__openMenuParamsModal());
 }
 
 function openExpenseActionSheet(exp) {
@@ -2398,11 +2511,20 @@ setInterval(() => {
       cap.Plugins.App.addListener('backButton', () => {
         const modalRoot = document.getElementById('modal-root');
         if (modalRoot && modalRoot.children.length > 0) {
-          closeModal();
+          const xBtn = document.getElementById('modal-close-btn');
+          if (xBtn && typeof xBtn.onclick === 'function') xBtn.click();
+          else closeModal();
           return;
         }
         if (state.route && state.route !== 'home') {
-          navigate(state.route === 'advance-detail' ? 'advances' : 'home', {}, 'prev');
+          const parentMap = {
+            'advance-detail': 'advances',
+            'clients': 'settings',
+            'receipts': 'settings',
+            'ledger': 'reports',
+            'receivables': 'reports'
+          };
+          navigate(parentMap[state.route] || 'home', {}, 'prev');
           return;
         }
         const now = Date.now();
