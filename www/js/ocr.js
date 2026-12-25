@@ -304,9 +304,14 @@ function parseOcrText(text) {
     .map(stripDatesAndTimes);
   const cleanText = cleanLines.join('\n');
 
+  // Lines representing tendered payment or change returned (NEVER the expense total!)
+  const PAYMENT_NOISE_RE = /(?:\bRENDU(?:E)?\b|\bMONNAIE\b|\bCHANGE\b|\bR[EÈ]GLEMENT\b|\bESP[EÈ]CES?\b|\bCASH\b|\bRE[CÇ]U\b|\bVERS[EÉ]\b|\bDONN[EÉ]\b|\bTENDERED\b|\bRESTE\s+[AÀ]\s+RENDRE\b|\bPAY[EÉ]\s*:|\bMONTANT\s+RE[CÇ]U\b)/i;
+  const nonPayCleanLines = cleanLines.filter((l) => !PAYMENT_NOISE_RE.test(l));
+  const nonPayCleanText = nonPayCleanLines.join('\n') || cleanText;
+
   // 1) Prioritize TTC / T.T.C / NET A PAYER / MONTANT A PAYER / GRAND TOTAL (preserving negative sign for credit notes)
-  const ttcRe = new RegExp(`(?:(?:TOTAL|MONTANT|NET)\\s*\\(?T\\.?T\\.?C\\.?\\)?|NET\\s*[AÀ]\\s*PAYER|MONTANT\\s*[AÀ]\\s*PAYER|TOTAL\\s*[AÀ]\\s*PAYER|TOTAL\\s*GENERAL|GRAND\\s*TOTAL|AMOUNT\\s*DUE|\\bT\\.?T\\.?C\\.?\\b)[^-\\d\\n]{0,20}(${NUM_PAT})`, 'i');
-  const ttcMatch = cleanText.match(ttcRe) || stripDatesAndTimes(text).match(ttcRe);
+  const ttcRe = new RegExp(`(?:(?:TOTAL|MONTANT|NET)\\s*\\(?T\\.?T\\.?C\\.?\\)?|NET\\s*[AÀ]\\s*PAYER|MONTANT\\s*[AÀ]\\s*PAYER|TOTAL\\s*[AÀ]\\s*PAYER|TOTAL\\s*GENERAL|GRAND\\s*TOTAL|AMOUNT\\s*DUE|\\bT\\.?T\\.?C\\.?\\b)[^-\\d\\n]{0,36}(${NUM_PAT})`, 'i');
+  const ttcMatch = nonPayCleanText.match(ttcRe) || cleanText.match(ttcRe) || stripDatesAndTimes(text).match(ttcRe);
   if (ttcMatch) {
     const val = parseOcrNum(ttcMatch[1], true);
     if (Number.isFinite(val) && val !== 0) result.amount = val.toFixed(2);
@@ -367,19 +372,36 @@ function parseOcrText(text) {
       }
     }
   }
-  // 2) Explicit currency amount (prefer last non-HT/non-unit-price currency line)
+  // 2) Explicit currency amount (exclude Règlement / Espèces / Rendu monnaie / Change lines)
   if (!result.amount && result.warnings.length === 0) {
     const curRe = new RegExp(`(${NUM_PAT})[ \\t]*(?:DHS?|MAD)\\b`, 'gi');
-    const curMatches = [...cleanText.matchAll(curRe)]
+    const allCurMatches = [...cleanText.matchAll(curRe)]
       .map((m) => parseOcrNum(m[1], true))
       .filter((n) => Number.isFinite(n) && n !== 0);
-    if (curMatches.length > 0) result.amount = curMatches[curMatches.length - 1].toFixed(2);
+    const hasPayNoise = cleanLines.some((l) => PAYMENT_NOISE_RE.test(l));
+    // Two-column receipt safety: if OCR split labels & amounts and a "paid - change = total" triplet exists, pick total
+    if (hasPayNoise && allCurMatches.length >= 3) {
+      const tail3 = allCurMatches.slice(-3);
+      const [a, b, c] = tail3;
+      if (a > 0 && b > a && c > 0 && Math.abs((b - c) - a) < 0.02) {
+        result.amount = a.toFixed(2);
+      }
+    }
+    if (!result.amount) {
+      const safeCurMatches = [...nonPayCleanText.matchAll(curRe)]
+        .map((m) => parseOcrNum(m[1], true))
+        .filter((n) => Number.isFinite(n) && n !== 0);
+      if (safeCurMatches.length > 0) {
+        result.amount = safeCurMatches[safeCurMatches.length - 1].toFixed(2);
+      } else if (allCurMatches.length > 0) {
+        result.amount = allCurMatches[0].toFixed(2);
+      }
+    }
   }
-  // 3) Decimal numbers fallback (excluding Cash/Espèces lines if possible)
+  // 3) Decimal numbers fallback (excluding Règlement / Espèces / Rendu monnaie / Change lines)
   if (!result.amount && result.warnings.length === 0) {
-    const noCashText = cleanLines.filter((l) => !/^(?:CASH|ESP[EÈ]CES?)\b/i.test(l)).join('\n') || cleanText;
     const decRe = new RegExp(`(-?(?:\\d{1,3}(?:[\\s.]\\d{3})+[.,]\\d{1,3}|\\d{1,7}[.,]\\d{2,3}))(?!\\d)`, 'g');
-    const nums = [...noCashText.matchAll(decRe)].map((m) => parseOcrNum(m[1], true)).filter((n) => Number.isFinite(n) && n !== 0);
+    const nums = [...nonPayCleanText.matchAll(decRe)].map((m) => parseOcrNum(m[1], true)).filter((n) => Number.isFinite(n) && n !== 0);
     if (nums.length > 0) {
       const posNums = nums.filter((n) => n > 0 && n < 50000);
       result.amount = (posNums.length > 0 ? Math.max(...posNums) : nums[nums.length - 1]).toFixed(2);
