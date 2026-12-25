@@ -16,15 +16,12 @@ const state = {
   auditLogs: [],
   drafts: [],
   trash: [],
-  backupHistory: [],
-  locked: false,
-  pinInput: '',
-  lastActivity: Date.now()
+  backupHistory: []
 };
 
 
 /* =========================================================================
-   BM-SPEND v5.4 — Native Helpers (Haptics, Biometric, FLAG_SECURE, Sheets)
+   BM-SPEND v5.4 — Native Helpers (Notifications, FLAG_SECURE, Sheets)
    ========================================================================= */
 
 const NOTIF_ID_DRIVE = 1001;
@@ -101,18 +98,7 @@ function isNativeCap() {
   return !!(typeof window !== 'undefined' && window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
 }
 
-function triggerHaptic(kind = 'light') {
-  try {
-    if (state?.settings?.security?.hapticsEnabled === false) return;
-    if (!isNativeCap()) return;
-    const h = window.Capacitor.Plugins && window.Capacitor.Plugins.Haptics;
-    if (!h) return;
-    if (kind === 'light') h.impact({ style: 'LIGHT' }).catch(() => {});
-    else if (kind === 'medium') h.impact({ style: 'MEDIUM' }).catch(() => {});
-    else if (kind === 'success') h.notification({ type: 'SUCCESS' }).catch(() => {});
-    else if (kind === 'error') h.notification({ type: 'ERROR' }).catch(() => {});
-  } catch (_) {}
-}
+function triggerHaptic() { /* Désactivé volontairement (v6.5) */ }
 
 function applySecureScreenFlag(enable) {
   try {
@@ -128,30 +114,6 @@ function applySystemBarsTheme(bgHex, isLight) {
       window.BMSpendSecure.setSystemBarsTheme(bgHex, !!isLight);
     }
   } catch (_) {}
-}
-
-async function tryBiometricUnlock() {
-  const sec = state?.settings?.security || {};
-  if (!sec.pinEnabled || !sec.biometricEnabled || !isNativeCap()) return false;
-  try {
-    const bio = window.Capacitor.Plugins && window.Capacitor.Plugins.NativeBiometric;
-    if (!bio) return false;
-    const avail = await bio.isAvailable();
-    if (!avail || !avail.isAvailable) return false;
-    await bio.verifyIdentity({
-      reason: 'Déverrouiller BM-Spend',
-      title: 'BM-Spend',
-      subtitle: 'Authentification biométrique',
-      negativeButtonText: 'Utiliser le PIN'
-    });
-    triggerHaptic('success');
-    state.locked = false;
-    state.pinInput = '';
-    render();
-    return true;
-  } catch (_) {
-    return false;
-  }
 }
 
 function openBottomSheet({ title, items, activeValue = null, onSelect }) {

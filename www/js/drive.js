@@ -524,7 +524,7 @@ function buildOfficialExpensePdf(expenses, titleLabel = 'RELEVE DE FRAIS', advan
     const bw2 = 124;
     const bh = 16;
     const infoRows = [
-      ['NOM', (prof.fullName || 'TECHNICIEN').toUpperCase()],
+      ['NOM', (prof.fullName || prof.role || 'COLLABORATEUR').toUpperCase()],
       ['AVANCE N°', advance ? advance.reference : 'GLOBAL'],
       ['MONTANT', advSum ? fmtAdvanceDh(advSum.totalReceivedCents) : fmtAdvanceDh(totalExpAll)]
     ];
@@ -691,7 +691,7 @@ function buildOfficialExpensePdf(expenses, titleLabel = 'RELEVE DE FRAIS', advan
   // Signature zone
   y += 46;
   doc.setColor(0, 0, 0);
-  doc.text('Signature du Technicien', 162, y, 9, false, 'center');
+  doc.text('Signature', 162, y, 9, false, 'center');
   doc.text('Signature du Responsable', 410, y, 9, false, 'center');
 
   if (prof.signatureDataUrl && prof.signatureDataUrl.startsWith('data:image/jpeg')) {
@@ -889,7 +889,7 @@ function buildOfficialExpensePreviewHtml(expenses, advance = null) {
       </div>
       <div style="display:flex;justify-content:center;margin-bottom:10px;">
         <table style="border-collapse:collapse;width:230px;font-size:9.5px;">
-          <tr><td style="border:1px solid #666;padding:2px 6px;width:78px;">NOM</td><td style="border:1px solid #666;padding:2px 6px;text-align:center;">${esc((prof.fullName || 'TECHNICIEN').toUpperCase())}</td></tr>
+          <tr><td style="border:1px solid #666;padding:2px 6px;width:78px;">NOM</td><td style="border:1px solid #666;padding:2px 6px;text-align:center;">${esc((prof.fullName || prof.role || 'COLLABORATEUR').toUpperCase())}</td></tr>
           <tr><td style="border:1px solid #666;padding:2px 6px;">AVANCE N°</td><td style="border:1px solid #666;padding:2px 6px;text-align:center;">${esc(advance ? advance.reference : 'GLOBAL')}</td></tr>
           <tr><td style="border:1px solid #666;padding:2px 6px;">MONTANT</td><td style="border:1px solid #666;padding:2px 6px;text-align:center;">${esc(advAmtStr)}</td></tr>
         </table>
@@ -928,7 +928,7 @@ function buildOfficialExpensePreviewHtml(expenses, advance = null) {
       </table>
       <div style="display:flex;justify-content:space-around;margin-top:22px;font-size:9.5px;">
         <div style="text-align:center;">
-          <div>Signature du Technicien</div>
+          <div>Signature</div>
           ${prof.signatureDataUrl ? `<img src="${esc(safeMediaSrc(prof.signatureDataUrl))}" alt="Signature" style="max-height:46px;max-width:120px;margin-top:4px;object-fit:contain;" />` : ''}
         </div>
         <div style="text-align:center;">Signature du Responsable</div>
@@ -1054,12 +1054,10 @@ async function ensureDriveAccessToken({ interactive = false } = {}) {
   } catch (err) {
     if (interactive) {
       const msg = String(err?.message || err?.error || err?.code || '').trim();
-      if (/10\b|DEVELOPER_ERROR/i.test(msg)) {
-        toast('Erreur Google (10) : vérifiez le SHA-1 de bm-spend-release.jks et le serverClientId Web.', 'err', 5500);
-      } else if (/12500|SIGN_IN_FAILED/i.test(msg)) {
-        toast('Erreur Google (12500) : ajoutez votre Gmail dans "Utilisateurs tests" (Google Cloud).', 'err', 5500);
+      if (/10\b|DEVELOPER_ERROR|12500|SIGN_IN_FAILED/i.test(msg)) {
+        toast('Connexion Google indisponible pour le moment. Réessayez plus tard ou utilisez la sauvegarde sur téléphone.', 'err', 5000);
       } else {
-        toast(msg ? `Connexion Google refusée : ${msg}` : 'Connexion Google annulée ou refusée.', 'warn', 4500);
+        toast('Connexion Google annulée.', 'warn', 3500);
       }
     }
   }

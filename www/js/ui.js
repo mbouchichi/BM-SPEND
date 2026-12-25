@@ -1,4 +1,4 @@
-/* BM-SPEND v5.4 — Module: ui.js (Graphiques SVG, pages, câblage événements, verrouillage PIN & initialisation) */
+/* BM-SPEND v5.4 — Module: ui.js (Graphiques SVG, pages, câblage événements, initialisation) */
 /* =========================================================================
    15. SVG CHARTS (Section 14.3 — Zero external dependencies, real data)
    ========================================================================= */
@@ -156,9 +156,13 @@ function renderHome() {
         </div>
       ` : ''}
     ` : `
-      <div class="card" style="text-align:center;border:1px dashed rgba(255,255,255,0.16) !important;margin-bottom:12px;">
-        <div class="small muted" style="margin-bottom:10px;">Ajoute une avance pour suivre tes dépenses, scanner les tickets et générer tes relevés PDF.</div>
-        <button type="button" class="btn btn-primary" id="home-new-adv-btn">${icon('Plus', 16)} Nouvelle avance</button>
+      <div class="card" style="text-align:center;border:1px dashed rgba(255,255,255,0.18) !important;margin-bottom:12px;padding:18px 14px;">
+        <div style="font-size:15.5px;font-weight:750;margin-bottom:4px;">Bienvenue sur BM-Spend</div>
+        <div class="small muted" style="margin-bottom:14px;line-height:1.45;">Commence par renseigner ton identité ou crée ta première avance pour suivre tes dépenses et générer tes relevés.</div>
+        <div style="display:flex;gap:8px;justify-content:center;">
+          <button type="button" class="btn btn-secondary btn-sm" id="home-setup-profile-btn" style="flex:1;">${icon('User', 15)} Mon identité</button>
+          <button type="button" class="btn btn-primary btn-sm" id="home-new-adv-btn" style="flex:1.25;">${icon('Plus', 15)} Première avance</button>
+        </div>
       </div>
     `}
 
@@ -1113,148 +1117,11 @@ function renderBottomNav() {
   `;
 }
 
-function lockApp() {
-  state.locked = true;
-  state.pinInput = '';
-  state.lockEpoch = (state.lockEpoch || 0) + 1;
-  closeModal();
-  render();
-}
-
-function renderPinLockScreen() {
-  const pinLen = state.settings?.security?.pinLength || null;
-  const dotCount = pinLen || Math.max(4, state.pinInput.length);
-  const dots = Array.from({ length: dotCount }, (_, i) => `<div class="pin-dot ${i < state.pinInput.length ? 'filled' : ''}"></div>`).join('');
-  return `
-    <div class="pin-screen">
-      <div class="brand-logo" style="width:56px;height:56px;margin-bottom:14px;">${icon('LockKeyhole', 28)}</div>
-      <h2 style="margin:0 0 6px;">BM-Spend verrouillé</h2>
-      <p class="small muted" style="margin:0;">${pinLen ? `Saisissez votre code PIN (${pinLen} chiffres)` : 'Saisissez votre code PIN (4 à 8 chiffres) puis OK'}</p>
-      <div class="pin-dots">${dots}</div>
-      <div class="pin-pad">
-        ${[1, 2, 3, 4, 5, 6, 7, 8, 9, 'C', 0, '←'].map((k) => `<button class="pin-key" data-pin-key="${k}">${k}</button>`).join('')}
-      </div>
-      ${state.pinInput.length >= 4 ? `<button class="btn btn-primary" style="margin-top:16px;min-width:160px;" id="pin-submit-btn">Valider</button>` : ''}
-      <button type="button" class="link-btn" id="pin-forgot-btn" style="margin-top:16px;font-size:13px;">Code PIN oublié ?</button>
-    </div>
-  `;
-}
-
 /* =========================================================================
    17. MAIN RENDER & EVENT WIRING
    ========================================================================= */
 function render() {
   const app = document.getElementById('app');
-  if (state.locked) {
-    app.innerHTML = renderPinLockScreen();
-    app.querySelectorAll('[data-pin-key]').forEach((btn) => {
-      btn.onclick = async () => {
-        const k = btn.getAttribute('data-pin-key');
-        if (k === 'C') state.pinInput = '';
-        else if (k === '←') state.pinInput = state.pinInput.slice(0, -1);
-        else if (state.pinInput.length < 8) state.pinInput += k;
-
-        const sec = state.settings.security;
-        const tryUnlock = async (explicitSubmit = false) => {
-          if (state.pinInput.length < 4) { render(); return; }
-          if (sec.lockUntil && Date.now() < sec.lockUntil) {
-            toast('Trop de tentatives. Patientez quelques secondes.', 'err');
-            state.pinInput = '';
-            render();
-            return;
-          }
-          const { hash } = await SecurityEngine.hashPin(state.pinInput, sec.pinSalt);
-          if (hash === sec.pinHash) {
-            state.locked = false;
-            if (!sec.pinLength) state.settings.security.pinLength = state.pinInput.length;
-            state.pinInput = '';
-            state.settings.security.failedAttempts = 0;
-            await BMDB.put('settings', state.settings);
-            render();
-            return;
-          }
-          const shouldFail = explicitSubmit || (sec.pinLength && state.pinInput.length >= sec.pinLength) || state.pinInput.length >= 8;
-          if (shouldFail) {
-            sec.failedAttempts = (sec.failedAttempts || 0) + 1;
-            if (sec.failedAttempts >= 5) sec.lockUntil = Date.now() + 30000;
-            await BMDB.put('settings', state.settings);
-            toast('Code PIN incorrect.', 'err');
-            state.pinInput = '';
-          }
-          render();
-        };
-        await tryUnlock(false);
-      };
-    });
-    const forgotBtn = document.getElementById('pin-forgot-btn');
-    if (forgotBtn) {
-      forgotBtn.onclick = () => {
-        const sec = state.settings.security || {};
-        if (sec.recoveryQuestion && sec.recoveryHash) {
-          showModal('Réinitialiser le code PIN', `
-            <p class="small muted" style="margin-top:0;">Répondez à votre question secrète pour déverrouiller l’application (vos données restent intactes).</p>
-            <div class="card card-compact" style="margin-bottom:10px;"><strong>${esc(sec.recoveryQuestion)}</strong></div>
-            <div class="field"><label>Votre réponse</label><input class="input" type="password" id="rec-ans-input" autofocus /></div>
-          `, `
-            <button type="button" class="btn btn-secondary" style="flex:1;" data-close-modal="1">Retour</button>
-            <button type="button" class="btn btn-primary" style="flex:2;" id="rec-ans-ok">Déverrouiller</button>
-          `);
-          document.getElementById('rec-ans-ok').onclick = async () => {
-            const ans = (document.getElementById('rec-ans-input').value || '').trim().toLowerCase();
-            const { hash } = await SecurityEngine.hashPin(ans, sec.recoverySalt);
-            if (hash !== sec.recoveryHash) { toast('Réponse secrète incorrecte.', 'err'); return; }
-            state.settings.security = { ...sec, pinEnabled: false, pinHash: '', pinSalt: '', pinLength: null, failedAttempts: 0, lockUntil: 0 };
-            state.locked = false;
-            state.pinInput = '';
-            await BMDB.put('settings', state.settings);
-            closeModal();
-            toast('Code PIN réinitialisé. Vous pouvez en définir un nouveau dans Menu → Paramètres.', 'ok');
-            render();
-          };
-        } else {
-          showModal('Code PIN oublié', `
-            <p class="small muted" style="margin-top:0;">Aucune question de récupération n’a été configurée sur ce code PIN. Vous pouvez le désactiver maintenant pour accéder à vos données, puis en définir un nouveau avec une question secrète.</p>
-          `, `
-            <button type="button" class="btn btn-secondary" style="flex:1;" data-close-modal="1">Retour</button>
-            <button type="button" class="btn btn-danger" style="flex:1;" id="rec-force-reset">Réinitialiser le PIN</button>
-          `);
-          document.getElementById('rec-force-reset').onclick = async () => {
-            state.settings.security = { ...sec, pinEnabled: false, pinHash: '', pinSalt: '', pinLength: null, failedAttempts: 0, lockUntil: 0 };
-            state.locked = false;
-            state.pinInput = '';
-            await BMDB.put('settings', state.settings);
-            closeModal();
-            toast('Code PIN réinitialisé. Aucune donnée n’a été effacée.', 'ok');
-            render();
-          };
-        }
-      };
-    }
-    const pinSub = document.getElementById('pin-submit-btn');
-    if (pinSub) {
-      pinSub.onclick = async () => {
-        const sec = state.settings.security;
-        if (state.pinInput.length < 4) return;
-        const { hash } = await SecurityEngine.hashPin(state.pinInput, sec.pinSalt);
-        if (hash === sec.pinHash) {
-          state.locked = false;
-          if (!sec.pinLength) state.settings.security.pinLength = state.pinInput.length;
-          state.pinInput = '';
-          state.settings.security.failedAttempts = 0;
-          await BMDB.put('settings', state.settings);
-        } else {
-          sec.failedAttempts = (sec.failedAttempts || 0) + 1;
-          if (sec.failedAttempts >= 5) sec.lockUntil = Date.now() + 30000;
-          await BMDB.put('settings', state.settings);
-          toast('Code PIN incorrect.', 'err');
-          state.pinInput = '';
-        }
-        render();
-      };
-    }
-    return;
-  }
-
   let pageHtml = '';
   if (state.route === 'home') pageHtml = renderHome();
   else if (state.route === 'advances') pageHtml = renderAdvances();
@@ -1714,7 +1581,7 @@ function bindEvents() {
   });
 
   // Settings
-  bindClick('set-profile', () => {
+  const openProfileModal = () => {
     const p = state.settings.profile;
     let logoUrl = p.logoDataUrl || '';
     let sigUrl = p.signatureDataUrl || '';
@@ -1854,7 +1721,9 @@ function bindEvents() {
       await BMDB.put('settings', state.settings);
       closeModal(); toast('Identité et signature enregistrées.', 'ok'); render();
     };
-  });
+  };
+  bindClick('set-profile', openProfileModal);
+  bindClick('home-setup-profile-btn', openProfileModal);
 
   window.__openThemeModal = async () => {
     const order = ['dark', 'light', 'auto'];
@@ -1965,9 +1834,10 @@ function bindEvents() {
 
   function openCategoriesModal(returnToParams = false) {
     const closeBack = () => {
-      closeModal();
       if (returnToParams && typeof window.__openMenuParamsModal === 'function') {
-        setTimeout(() => window.__openMenuParamsModal(), 40);
+        window.__openMenuParamsModal();
+      } else {
+        closeModal();
       }
     };
     showModal('Catégories de dépenses', `
@@ -2030,200 +1900,6 @@ function bindEvents() {
     });
   }
   bindClick('set-cats', openCategoriesModal);
-
-  window.__openSecurityModal = (returnToParams = false) => {
-    const sec = state.settings.security || {};
-    const closeBackSec = () => {
-      closeModal();
-      if (returnToParams && typeof window.__openMenuParamsModal === 'function') {
-        setTimeout(() => window.__openMenuParamsModal(), 40);
-      }
-    };
-    const hasRec = !!(sec.recoveryHash && sec.recoveryQuestion);
-    const curLockMin = sec.autoLockMinutes || 5;
-    showModal('Sécurité & Code PIN', `
-      <div class="card card-compact" style="margin-bottom:12px;">
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
-          <span style="font-weight:700;font-size:13.5px;">Verrouillage de l’application</span>
-          <span class="set-badge ${sec.pinEnabled ? 'set-b-ok' : 'set-b-muted'}">${sec.pinEnabled ? 'Actif' : 'Désactivé'}</span>
-        </div>
-        <div class="small muted" style="margin-top:4px;line-height:1.35;">${sec.pinEnabled ? `Code à ${sec.pinLength || 4} chiffres • Délai : ${curLockMin} min • Récupération : ${hasRec ? 'configurée' : 'non définie'}.` : 'Protégez l’ouverture de BM-Spend avec un code PIN et une question de récupération.'}</div>
-      </div>
-
-      ${sec.pinEnabled ? `
-        <div class="field"><label>Code PIN actuel *</label>
-          <input class="input" type="password" inputmode="numeric" id="sec-old-pin" maxlength="8" placeholder="••••" />
-        </div>
-      ` : ''}
-
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
-        <div class="field"><label>${sec.pinEnabled ? 'Nouveau PIN' : 'Code PIN (4–8)'}</label>
-          <input class="input" type="password" inputmode="numeric" id="sec-pin" maxlength="8" placeholder="••••" />
-        </div>
-        <div class="field"><label>Confirmer</label>
-          <input class="input" type="password" inputmode="numeric" id="sec-pin-confirm" maxlength="8" placeholder="••••" />
-        </div>
-      </div>
-
-      <div class="field">
-        <label>Verrouillage automatique après</label>
-        <select class="input" id="sec-lock-delay">
-          ${[1, 5, 15, 30].map((m) => `<option value="${m}" ${curLockMin === m ? 'selected' : ''}>${m} minute${m > 1 ? 's' : ''}</option>`).join('')}
-        </select>
-      </div>
-
-      <details ${!hasRec ? 'open' : ''} class="card card-compact" style="margin-bottom:12px;">
-        <summary style="cursor:pointer;font-weight:600;font-size:13px;list-style:none;display:flex;align-items:center;justify-content:space-between;">
-          <span>Question de récupération (PIN oublié)</span>
-          <span class="small" style="color:var(--accent);">${hasRec ? 'Modifier' : 'Ajouter'}</span>
-        </summary>
-        <div style="margin-top:10px;">
-          <div class="field" style="margin-bottom:8px;">
-            <label>Question secrète</label>
-            <input class="input" id="sec-rec-q" value="${esc(sec.recoveryQuestion || '')}" placeholder="Ex : Ville de naissance ?" />
-          </div>
-          <div class="field" style="margin-bottom:0;">
-            <label>Réponse secrète (non sensible à la casse)</label>
-            <input class="input" type="password" id="sec-rec-a" placeholder="${hasRec ? 'Laisser vide pour conserver l’actuelle' : 'Votre réponse secrète'}" />
-          </div>
-        </div>
-      </details>
-
-      <div class="set-group" style="margin-bottom:12px;">
-        ${sec.pinEnabled ? `
-          <label class="set-row" style="cursor:pointer;">
-            <span class="set-ico set-ico-em">${icon('Fingerprint', 18)}</span>
-            <span class="set-row-text">
-              <span class="set-row-title" style="display:block;">Empreinte / visage</span>
-              <span class="set-row-sub" style="display:block;">Repli automatique sur le Code PIN</span>
-            </span>
-            <input type="checkbox" id="sec-bio-toggle" ${sec.biometricEnabled ? 'checked' : ''} style="width:18px;height:18px;accent-color:var(--btn-primary);" />
-          </label>
-        ` : ''}
-        <label class="set-row" style="cursor:pointer;">
-          <span class="set-ico set-ico-am">${icon('ShieldCheck', 18)}</span>
-          <span class="set-row-text">
-            <span class="set-row-title" style="display:block;">Bloquer les captures d’écran</span>
-            <span class="set-row-sub" style="display:block;">Empêche captures et enregistrements</span>
-          </span>
-          <input type="checkbox" id="sec-flag-toggle" ${sec.flagSecure ? 'checked' : ''} style="width:18px;height:18px;accent-color:var(--btn-primary);" />
-        </label>
-        <label class="set-row" style="cursor:pointer;">
-          <span class="set-ico set-ico-bl">${icon('Sparkles', 18)}</span>
-          <span class="set-row-text">
-            <span class="set-row-title" style="display:block;">Retours haptiques</span>
-            <span class="set-row-sub" style="display:block;">Micro-vibrations discrètes</span>
-          </span>
-          <input type="checkbox" id="sec-haptics-toggle" ${sec.hapticsEnabled !== false ? 'checked' : ''} style="width:18px;height:18px;accent-color:var(--btn-primary);" />
-        </label>
-        <label class="set-row" style="cursor:pointer;">
-          <span class="set-ico set-ico-em">${icon('Bell', 18)}</span>
-          <span class="set-row-text">
-            <span class="set-row-title" style="display:block;">Rappels locaux</span>
-            <span class="set-row-sub" style="display:block;">Sauvegarde en attente &amp; Corbeille J-2</span>
-          </span>
-          <input type="checkbox" id="sec-notif-toggle" ${state.settings.preferences?.localNotifications !== false ? 'checked' : ''} style="width:18px;height:18px;accent-color:var(--btn-primary);" />
-        </label>
-      </div>
-
-      ${sec.pinEnabled ? `
-        <div style="display:flex;gap:8px;margin-top:4px;">
-          <button class="btn btn-secondary" id="sec-lock-now" style="flex:1;">Verrouiller</button>
-          <button class="btn btn-danger" id="sec-disable-pin" style="flex:1;">Désactiver</button>
-        </div>
-      ` : ''}
-    `, `
-      <button type="button" class="btn btn-secondary" style="flex:1;" id="sec-close-btn">${returnToParams ? 'Retour' : 'Fermer'}</button>
-      <button type="button" class="btn btn-primary" style="flex:2;" id="sec-save-pin">${sec.pinEnabled ? 'Enregistrer' : 'Activer le code PIN'}</button>
-    `);
-    document.getElementById('sec-close-btn').onclick = closeBackSec;
-    const secX = document.getElementById('modal-close-btn');
-    if (secX && returnToParams) secX.onclick = closeBackSec;
-
-    const notifTog = document.getElementById('sec-notif-toggle');
-    if (notifTog) notifTog.onchange = async (e) => {
-      const wantOn = !!e.target.checked;
-      if (wantOn) await requestLocalNotificationsPermission();
-      state.settings.preferences = { ...(state.settings.preferences || {}), localNotifications: wantOn };
-      await BMDB.put('settings', state.settings);
-      await syncLocalNotifications();
-      triggerHaptic('light');
-      toast(wantOn ? 'Rappels locaux activés.' : 'Rappels locaux désactivés.', 'ok');
-    };
-    const bioTog = document.getElementById('sec-bio-toggle');
-    if (bioTog) bioTog.onchange = async (e) => {
-      state.settings.security = { ...sec, biometricEnabled: !!e.target.checked };
-      await BMDB.put('settings', state.settings);
-      triggerHaptic('light');
-      toast(e.target.checked ? 'Biométrie activée (repli PIN conservé).' : 'Biométrie désactivée.', 'ok');
-    };
-    const flagTog = document.getElementById('sec-flag-toggle');
-    if (flagTog) flagTog.onchange = async (e) => {
-      state.settings.security = { ...sec, flagSecure: !!e.target.checked };
-      await BMDB.put('settings', state.settings);
-      applySecureScreenFlag(!!e.target.checked);
-      toast(e.target.checked ? 'Écran masqué dans le multitâche (captures bloquées).' : 'Captures d’écran autorisées.', 'ok');
-    };
-    const hapTog = document.getElementById('sec-haptics-toggle');
-    if (hapTog) hapTog.onchange = async (e) => {
-      state.settings.security = { ...sec, hapticsEnabled: !!e.target.checked };
-      await BMDB.put('settings', state.settings);
-      if (e.target.checked) triggerHaptic('light');
-      toast(e.target.checked ? 'Retours haptiques activés.' : 'Retours haptiques désactivés.', 'ok');
-    };
-    const verifyCurrentPin = async () => {
-      if (!sec.pinEnabled) return true;
-      const oldPin = (document.getElementById('sec-old-pin')?.value || '').trim();
-      if (!oldPin) { toast('Saisissez votre code PIN actuel.', 'err'); return false; }
-      const { hash } = await SecurityEngine.hashPin(oldPin, sec.pinSalt);
-      if (hash !== sec.pinHash) { toast('Code PIN actuel incorrect.', 'err'); return false; }
-      return true;
-    };
-
-    document.getElementById('sec-save-pin').onclick = async () => {
-      if (!(await verifyCurrentPin())) return;
-      const pin = document.getElementById('sec-pin').value.trim();
-      const pinC = document.getElementById('sec-pin-confirm').value.trim();
-      const autoLockMinutes = parseInt(document.getElementById('sec-lock-delay').value, 10) || 5;
-      const recQ = (document.getElementById('sec-rec-q')?.value || '').trim();
-      const recA = (document.getElementById('sec-rec-a')?.value || '').trim().toLowerCase();
-
-      const nextSec = { ...sec, autoLockMinutes };
-      if (!sec.pinEnabled || pin) {
-        if (!/^\d{4,8}$/.test(pin)) { toast('Le PIN doit contenir 4 à 8 chiffres.', 'err'); return; }
-        if (pin !== pinC) { toast('Les deux codes PIN ne correspondent pas.', 'err'); return; }
-        const { hash, salt } = await SecurityEngine.hashPin(pin);
-        nextSec.pinEnabled = true;
-        nextSec.pinHash = hash;
-        nextSec.pinSalt = salt;
-        nextSec.pinLength = pin.length;
-        nextSec.failedAttempts = 0;
-        nextSec.lockUntil = 0;
-      }
-      if (recQ && recA) {
-        const rh = await SecurityEngine.hashPin(recA);
-        nextSec.recoveryQuestion = recQ;
-        nextSec.recoveryHash = rh.hash;
-        nextSec.recoverySalt = rh.salt;
-      } else if (recQ && !sec.recoveryHash) {
-        toast('Veuillez saisir aussi la réponse secrète.', 'warn');
-        return;
-      }
-      state.settings.security = nextSec;
-      await BMDB.put('settings', state.settings);
-      toast('Paramètres de sécurité enregistrés.', 'ok'); render(); closeBackSec();
-    };
-
-    if (sec.pinEnabled) {
-      document.getElementById('sec-lock-now').onclick = () => lockApp();
-      document.getElementById('sec-disable-pin').onclick = async () => {
-        if (!(await verifyCurrentPin())) return;
-        state.settings.security = { ...sec, pinEnabled: false, pinHash: '', pinSalt: '', pinLength: null, failedAttempts: 0, lockUntil: 0 };
-        await BMDB.put('settings', state.settings);
-        toast('Code PIN désactivé.', 'ok'); render(); closeBackSec();
-      };
-    }
-  };
 
   bindClick('set-local-backup', openLocalBackupModal);
   bindClick('set-backup', openBackupModal);
@@ -2303,9 +1979,10 @@ function bindEvents() {
 
   const openAboutModal = (returnToParams = false) => {
     const closeBackAbout = () => {
-      closeModal();
       if (returnToParams && typeof window.__openMenuParamsModal === 'function') {
-        setTimeout(() => window.__openMenuParamsModal(), 40);
+        window.__openMenuParamsModal();
+      } else {
+        closeModal();
       }
     };
     const attBytes = state.attachments.reduce((s, a) => s + (a.size || (a.dataUrl ? Math.round(a.dataUrl.length * 0.75) : 0)), 0);
@@ -2341,17 +2018,27 @@ function bindEvents() {
     const sec = state.settings.security || {};
     const themeLbl = pref.theme === 'light' ? 'Clair' : pref.theme === 'auto' ? 'Auto' : 'Sombre';
     showModal('Paramètres', `
-      <div class="set-sec-label" style="margin-top:2px;">Sécurité</div>
+      <div class="set-sec-label" style="margin-top:2px;">Sécurité &amp; confidentialité</div>
       <div class="set-group" style="margin-bottom:12px;">
-        <button class="set-row" id="mp-security" type="button">
-          <span class="set-ico set-ico-bl">${icon('LockKeyhole', 18)}</span>
+        <label class="set-row" style="cursor:pointer;">
+          <span class="set-ico set-ico-am">${icon('ShieldCheck', 18)}</span>
           <span class="set-row-text">
-            <span class="set-row-title" style="display:block;">PIN &amp; Biométrie</span>
-            <span class="set-row-sub" style="display:block;">Verrouillage et confidentialité</span>
+            <span class="set-row-title" style="display:block;">Bloquer les captures d’écran</span>
+            <span class="set-row-sub" style="display:block;">Masque l’écran dans le multitâche</span>
           </span>
-          <span class="set-badge ${sec.pinEnabled ? 'set-b-ok' : 'set-b-muted'}">${sec.pinEnabled ? 'ON' : 'OFF'}</span>
-          ${icon('ChevronRight', 16, 'muted')}
-        </button>
+          <input type="checkbox" id="mp-flag-toggle" ${sec.flagSecure ? 'checked' : ''} style="width:18px;height:18px;accent-color:var(--btn-primary);" />
+        </label>
+      </div>
+      <div class="set-sec-label">Notifications</div>
+      <div class="set-group" style="margin-bottom:12px;">
+        <label class="set-row" style="cursor:pointer;">
+          <span class="set-ico set-ico-em">${icon('Bell', 18)}</span>
+          <span class="set-row-text">
+            <span class="set-row-title" style="display:block;">Rappels de sauvegarde</span>
+            <span class="set-row-sub" style="display:block;">Alerte avant le vidage de la corbeille ou si des données ne sont pas sauvegardées</span>
+          </span>
+          <input type="checkbox" id="mp-notif-toggle" ${pref.localNotifications !== false ? 'checked' : ''} style="width:18px;height:18px;accent-color:var(--btn-primary);" />
+        </label>
       </div>
       <div class="set-sec-label">Personnalisation</div>
       <div class="set-group" style="margin-bottom:12px;">
@@ -2386,10 +2073,23 @@ function bindEvents() {
       </div>
     `, `<button type="button" class="btn btn-secondary btn-block" data-close-modal="1">Fermer</button>`);
 
-    const openTarget = (fn) => { closeModal(); setTimeout(fn, 60); };
-    document.getElementById('mp-security')?.addEventListener('click', () => {
-      openTarget(() => { if (typeof window.__openSecurityModal === 'function') window.__openSecurityModal(true); });
-    });
+    const mpFlag = document.getElementById('mp-flag-toggle');
+    if (mpFlag) mpFlag.onchange = async (e) => {
+      state.settings.security = { ...(state.settings.security || {}), flagSecure: !!e.target.checked };
+      await BMDB.put('settings', state.settings);
+      applySecureScreenFlag(!!e.target.checked);
+      toast(e.target.checked ? 'Captures d’écran bloquées.' : 'Captures d’écran autorisées.', 'ok');
+    };
+    const mpNotif = document.getElementById('mp-notif-toggle');
+    if (mpNotif) mpNotif.onchange = async (e) => {
+      const wantOn = !!e.target.checked;
+      if (wantOn) await requestLocalNotificationsPermission();
+      state.settings.preferences = { ...(state.settings.preferences || {}), localNotifications: wantOn };
+      await BMDB.put('settings', state.settings);
+      await syncLocalNotifications();
+      toast(wantOn ? 'Rappels de sauvegarde activés.' : 'Rappels de sauvegarde désactivés.', 'ok');
+    };
+    const openTarget = (fn) => fn();
     document.getElementById('mp-cats')?.addEventListener('click', () => openTarget(() => openCategoriesModal(true)));
     document.getElementById('mp-theme')?.addEventListener('click', async () => {
       if (typeof window.__openThemeModal === 'function') {
@@ -2468,31 +2168,6 @@ window.addEventListener('storage', async (ev) => {
     render();
   }
 });
-let hiddenAt = 0;
-document.addEventListener('visibilitychange', () => {
-  const sec = state.settings?.security;
-  if (!sec || !sec.pinEnabled) return;
-  if (document.hidden) {
-    hiddenAt = Date.now();
-  } else if (hiddenAt && (Date.now() - hiddenAt) >= ((sec.autoLockMinutes || 5) * 60000)) {
-    lockApp();
-  }
-});
-
-// Auto-lock inactivity monitor
-['click', 'keydown', 'touchstart'].forEach((ev) => {
-  window.addEventListener(ev, () => { state.lastActivity = Date.now(); }, { passive: true });
-});
-setInterval(() => {
-  const sec = state.settings.security;
-  if (sec && sec.pinEnabled && !state.locked) {
-    const mins = sec.autoLockMinutes || 5;
-    if (Date.now() - state.lastActivity > mins * 60000) {
-      state.locked = true;
-      render();
-    }
-  }
-}, 15000);
 
 
 // Initialisation native Android (barre de statut #101214 + bouton Retour matériel)
@@ -2560,14 +2235,10 @@ loadState().then(() => {
   } else {
     syncLocalNotifications();
   }
-  if (state.settings.security.pinEnabled) state.locked = true;
   render();
   clearTimeout(__splashSafetyTimer);
   if (isNativeCap() && window.Capacitor.Plugins && window.Capacitor.Plugins.SplashScreen) {
     window.Capacitor.Plugins.SplashScreen.hide().catch(() => {});
-  }
-  if (state.locked && state.settings.security?.biometricEnabled) {
-    setTimeout(() => tryBiometricUnlock(), 250);
   }
 }).catch((err) => {
   document.getElementById('app').innerHTML = `<div class="app-shell"><div class="card"><h2>Erreur de base de données</h2><p>${esc(err.message)}</p></div></div>`;

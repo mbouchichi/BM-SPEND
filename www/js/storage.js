@@ -55,12 +55,7 @@ const DEFAULT_SETTINGS = {
     paymentModes: DEFAULT_PAYMENT_MODES
   },
   security: {
-    pinEnabled: false,
-    pinHash: '',
-    pinSalt: '',
-    autoLockMinutes: 5,
-    failedAttempts: 0,
-    lockUntil: 0
+    flagSecure: false
   },
   drive: {
     accountEmail: '',
@@ -514,12 +509,6 @@ const SecurityEngine = {
     const bytes = new Uint8Array(hex.length / 2);
     for (let i = 0; i < bytes.length; i++) bytes[i] = parseInt(hex.substr(i * 2, 2), 16);
     return bytes;
-  },
-  async hashPin(pin, saltHex = null) {
-    const salt = saltHex ? this.hexToBuf(saltHex) : crypto.getRandomValues(new Uint8Array(16));
-    const keyMat = await crypto.subtle.importKey('raw', new TextEncoder().encode(pin), 'PBKDF2', false, ['deriveBits']);
-    const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', salt, iterations: 100000, hash: 'SHA-256' }, keyMat, 256);
-    return { hash: this.bufToHex(bits), salt: this.bufToHex(salt) };
   },
   async encryptString(plainText, password) {
     const salt = crypto.getRandomValues(new Uint8Array(16));
