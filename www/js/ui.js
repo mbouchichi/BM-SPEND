@@ -1117,11 +1117,374 @@ function renderBottomNav() {
   `;
 }
 
+
+/* =========================================================================
+   16B. CODE PIN LOCAL (4 chiffres, SHA-256 + Question de récupération)
+   ========================================================================= */
+window._bmAppUnlocked = true;
+window._bmPinBuffer = '';
+window._bmPinErr = false;
+window._bmForgotMode = false;
+
+function getPinSec() {
+  return state.settings?.security || {};
+}
+function hasPin() {
+  const sec = getPinSec();
+  return Boolean(sec.enabled && sec.pinHash);
+}
+function lockPinApp() {
+  if (!hasPin()) return;
+  window._bmAppUnlocked = false;
+  window._bmPinBuffer = '';
+  window._bmPinErr = false;
+  window._bmForgotMode = false;
+  closeModal();
+  render();
+}
+function getAutoLockLabel(mins) {
+  const m = Number(mins);
+  if (m === 0) return 'Immédiat';
+  if (m === 1) return '1 min';
+  if (m === 15) return '15 min';
+  return '5 min';
+}
+
+function renderPinLockScreen() {
+  const sec = getPinSec();
+  if (window._bmForgotMode) {
+    const hasRec = Boolean(sec.recoveryQuestion && sec.recoveryAnswerHash);
+    return `
+      <div class="pin-screen">
+        <div class="brand-logo" style="width:52px;height:52px;border-radius:14px;margin-bottom:14px;">
+          <img src="icons/icon-192.png" alt="BM-Spend" style="width:100%;height:100%;object-fit:cover;border-radius:inherit;display:block;" />
+        </div>
+        <h2 style="margin:0 0 6px;font-size:19px;">Code PIN oublié ?</h2>
+        ${hasRec ? `
+          <div class="small muted" style="text-align:center;max-width:300px;margin-bottom:16px;">Réponds à ta question de récupération pour définir un nouveau code PIN.</div>
+          <div class="card" style="width:100%;max-width:320px;margin-bottom:12px;">
+            <div class="small muted" style="margin-bottom:4px;">Question</div>
+            <div style="font-weight:700;margin-bottom:12px;">${esc(sec.recoveryQuestion)}</div>
+            <input class="input" type="text" id="pin-rec-ans-input" placeholder="Ta réponse" autocomplete="off" />
+            <div id="pin-rec-err" class="small" style="color:var(--error);margin-top:8px;min-height:16px;"></div>
+            <button type="button" class="btn btn-primary btn-block" id="pin-rec-verify-btn" style="margin-top:6px;">Vérifier</button>
+          </div>
+        ` : `
+          <div class="card" style="width:100%;max-width:320px;text-align:center;margin-bottom:12px;">
+            <div class="small muted" style="line-height:1.5;">
+              Aucune question de récupération n’est configurée. Tu peux restaurer une sauvegarde existante ou réinitialiser l’application depuis les paramètres Android :
+              <br /><br /><strong style="color:var(--text-primary);">Paramètres → Applications → BM-Spend → Stockage → Effacer les données</strong>
+            </div>
+          </div>
+        `}
+        <button type="button" class="link-btn small" id="pin-back-to-pad" style="margin-top:8px;">← Retour au clavier</button>
+      </div>
+    `;
+  }
+
+  const len = (window._bmPinBuffer || '').length;
+  const dots = [0, 1, 2, 3].map((i) => `<div class="pin-dot ${i < len ? 'filled' : ''} ${window._bmPinErr ? 'error' : ''}"></div>`).join('');
+  return `
+    <div class="pin-screen">
+      <div class="brand-logo" style="width:52px;height:52px;border-radius:14px;margin-bottom:14px;">
+        <img src="icons/icon-192.png" alt="BM-Spend" style="width:100%;height:100%;object-fit:cover;border-radius:inherit;display:block;" />
+      </div>
+      <h2 style="margin:0 0 4px;font-size:19px;">BM-Spend verrouillé</h2>
+      <div class="small muted">${window._bmPinErr ? 'Code incorrect, réessaie.' : 'Saisis ton code PIN à 4 chiffres'}</div>
+      <div class="pin-dots ${window._bmPinErr ? 'shake' : ''}">${dots}</div>
+      <div class="pin-pad">
+        ${['1', '2', '3', '4', '5', '6', '7', '8', '9', 'C', '0', '←'].map((k) => `
+          <button type="button" class="pin-key ${k === 'C' || k === '←' ? 'pin-key-muted' : ''}" data-pin-key="${k}">${k}</button>
+        `).join('')}
+      </div>
+      <button type="button" class="link-btn small" id="pin-forgot-btn" style="margin-top:20px;">Code PIN oublié ?</button>
+    </div>
+  `;
+}
+
+function bindPinLockEvents(app) {
+  if (window._bmForgotMode) {
+    document.getElementById('pin-back-to-pad')?.addEventListener('click', () => {
+      window._bmForgotMode = false;
+      window._bmPinErr = false;
+      render();
+    });
+    const verifyBtn = document.getElementById('pin-rec-verify-btn');
+    const ansInp = document.getElementById('pin-rec-ans-input');
+    if (verifyBtn && ansInp) {
+      const doVerify = async () => {
+        const ans = ansInp.value;
+        if (SecurityEngine.normalizeRecoveryAnswer(ans).length < 2) {
+          document.getElementById('pin-rec-err').textContent = 'Saisis au moins 2 caractères.';
+          return;
+        }
+        const h = await SecurityEngine.sha256RecoveryHex(ans);
+        if (h === getPinSec().recoveryAnswerHash) {
+          window._bmAppUnlocked = true;
+          window._bmForgotMode = false;
+          window._bmPinBuffer = '';
+          window._bmPinErr = false;
+          render();
+          toast('Identité confirmée. Définis un nouveau code PIN.', 'ok');
+          setTimeout(() => openPinModal('setup', false), 60);
+        } else {
+          document.getElementById('pin-rec-err').textContent = 'Réponse incorrecte.';
+        }
+      };
+      verifyBtn.onclick = doVerify;
+      ansInp.addEventListener('keydown', (e) => { if (e.key === 'Enter') doVerify(); });
+      setTimeout(() => ansInp.focus(), 100);
+    }
+    return;
+  }
+
+  document.getElementById('pin-forgot-btn')?.addEventListener('click', () => {
+    window._bmForgotMode = true;
+    window._bmPinErr = false;
+    render();
+  });
+
+  app.querySelectorAll('[data-pin-key]').forEach((btn) => {
+    btn.onclick = async () => {
+      const k = btn.getAttribute('data-pin-key');
+      if (k === 'C') { window._bmPinBuffer = ''; window._bmPinErr = false; render(); return; }
+      if (k === '←') { window._bmPinBuffer = (window._bmPinBuffer || '').slice(0, -1); window._bmPinErr = false; render(); return; }
+      if ((window._bmPinBuffer || '').length >= 4) return;
+      window._bmPinErr = false;
+      window._bmPinBuffer = (window._bmPinBuffer || '') + k;
+      render();
+      if (window._bmPinBuffer.length === 4) {
+        const h = await SecurityEngine.sha256PinHex(window._bmPinBuffer);
+        if (h === getPinSec().pinHash) {
+          window._bmAppUnlocked = true;
+          window._bmPinBuffer = '';
+          window._bmPinErr = false;
+          render();
+        } else {
+          window._bmPinErr = true;
+          window._bmPinBuffer = '';
+          render();
+        }
+      }
+    };
+  });
+}
+
+function openPinModal(mode = 'setup', returnToParams = true) {
+  const goBack = () => {
+    if (returnToParams) openPinSettingsModal(true);
+    else closeModal();
+  };
+
+  if (mode === 'recovery') {
+    const curQ = getPinSec().recoveryQuestion || RECOVERY_QUESTIONS[0];
+    showModal('Question de récupération', `
+      <div class="small muted" style="margin-bottom:12px;">Si tu oublies ton code PIN, cette question te permettra de le réinitialiser sans perdre tes données.</div>
+      <div class="field">
+        <label>Choisir une question</label>
+        ${renderCustomSelect('pin-rec-q', RECOVERY_QUESTIONS.map((q) => ({ value: q, label: q })), curQ)}
+      </div>
+      <div class="field">
+        <label>Ta réponse (au moins 2 caractères)</label>
+        <input class="input" id="pin-rec-a" placeholder="Ex : Agadir" autocomplete="off" />
+      </div>
+    `, `
+      <button type="button" class="btn btn-secondary" style="flex:1;" id="pin-m-cancel">Retour</button>
+      <button type="button" class="btn btn-primary" style="flex:2;" id="pin-m-save">Enregistrer</button>
+    `);
+    document.getElementById('pin-m-cancel').onclick = goBack;
+    const xBtn = document.getElementById('modal-close-btn');
+    if (xBtn) xBtn.onclick = goBack;
+    document.getElementById('pin-m-save').onclick = async () => {
+      const q = document.getElementById('pin-rec-q').value;
+      const a = document.getElementById('pin-rec-a').value;
+      if (SecurityEngine.normalizeRecoveryAnswer(a).length < 2) {
+        toast('Saisis une réponse d’au moins 2 caractères.', 'err');
+        return;
+      }
+      const ah = await SecurityEngine.sha256RecoveryHex(a);
+      state.settings.security = { ...(state.settings.security || {}), recoveryQuestion: q, recoveryAnswerHash: ah };
+      await BMDB.put('settings', state.settings);
+      toast('Question de récupération enregistrée.', 'ok');
+      goBack();
+    };
+    return;
+  }
+
+  if (mode === 'disable') {
+    showModal('Désactiver le code PIN', `
+      <div class="small muted" style="margin-bottom:12px;">Saisis ton code PIN actuel pour désactiver le verrouillage de l’application.</div>
+      <div class="field">
+        <label>Code PIN actuel (4 chiffres)</label>
+        <input class="input" type="password" inputmode="numeric" maxlength="4" id="pin-old-inp" placeholder="••••" autofocus />
+      </div>
+    `, `
+      <button type="button" class="btn btn-secondary" style="flex:1;" id="pin-m-cancel">Retour</button>
+      <button type="button" class="btn btn-danger" style="flex:2;" id="pin-m-save">Désactiver</button>
+    `);
+    document.getElementById('pin-m-cancel').onclick = goBack;
+    const xBtn = document.getElementById('modal-close-btn');
+    if (xBtn) xBtn.onclick = goBack;
+    document.getElementById('pin-m-save').onclick = async () => {
+      const old = (document.getElementById('pin-old-inp').value || '').trim();
+      if (!/^\d{4}$/.test(old)) { toast('Saisis 4 chiffres.', 'err'); return; }
+      const h = await SecurityEngine.sha256PinHex(old);
+      if (h !== getPinSec().pinHash) { toast('Code PIN actuel incorrect.', 'err'); return; }
+      state.settings.security = { ...(state.settings.security || {}), enabled: false, pinHash: '' };
+      window._bmAppUnlocked = true;
+      await BMDB.put('settings', state.settings);
+      toast('Code PIN désactivé.', 'ok');
+      goBack();
+    };
+    return;
+  }
+
+  const isChange = mode === 'change';
+  showModal(isChange ? 'Changer le code PIN' : 'Activer le code PIN', `
+    <div class="small muted" style="margin-bottom:12px;">${isChange ? 'Vérifie ton code actuel puis choisis un nouveau code à 4 chiffres.' : 'Choisis un code PIN à 4 chiffres pour protéger l’ouverture de BM-Spend.'}</div>
+    ${isChange ? `
+      <div class="field">
+        <label>Code PIN actuel (4 chiffres)</label>
+        <input class="input" type="password" inputmode="numeric" maxlength="4" id="pin-old-inp" placeholder="••••" />
+      </div>
+    ` : ''}
+    <div class="field">
+      <label>${isChange ? 'Nouveau code PIN (4 chiffres)' : 'Code PIN (4 chiffres)'}</label>
+      <input class="input" type="password" inputmode="numeric" maxlength="4" id="pin-new-inp" placeholder="••••" />
+    </div>
+    <div class="field" style="margin-bottom:0;">
+      <label>Confirmer le code PIN</label>
+      <input class="input" type="password" inputmode="numeric" maxlength="4" id="pin-conf-inp" placeholder="••••" />
+    </div>
+  `, `
+    <button type="button" class="btn btn-secondary" style="flex:1;" id="pin-m-cancel">${returnToParams ? 'Retour' : 'Annuler'}</button>
+    <button type="button" class="btn btn-primary" style="flex:2;" id="pin-m-save">${isChange ? 'Enregistrer' : 'Activer'}</button>
+  `);
+  document.getElementById('pin-m-cancel').onclick = goBack;
+  const xBtn = document.getElementById('modal-close-btn');
+  if (xBtn) xBtn.onclick = goBack;
+  document.getElementById('pin-m-save').onclick = async () => {
+    if (isChange) {
+      const old = (document.getElementById('pin-old-inp').value || '').trim();
+      if (!/^\d{4}$/.test(old)) { toast('Saisis ton code PIN actuel (4 chiffres).', 'err'); return; }
+      const oh = await SecurityEngine.sha256PinHex(old);
+      if (oh !== getPinSec().pinHash) { toast('Code PIN actuel incorrect.', 'err'); return; }
+    }
+    const p1 = (document.getElementById('pin-new-inp').value || '').trim();
+    const p2 = (document.getElementById('pin-conf-inp').value || '').trim();
+    if (!/^\d{4}$/.test(p1)) { toast('Le code PIN doit contenir exactement 4 chiffres.', 'err'); return; }
+    if (p1 !== p2) { toast('Les deux codes PIN ne correspondent pas.', 'err'); return; }
+    const h = await SecurityEngine.sha256PinHex(p1);
+    const prevSec = state.settings.security || {};
+    state.settings.security = {
+      ...prevSec,
+      enabled: true,
+      pinHash: h,
+      autoLockMinutes: prevSec.autoLockMinutes !== undefined ? prevSec.autoLockMinutes : 5
+    };
+    window._bmAppUnlocked = true;
+    await BMDB.put('settings', state.settings);
+    toast(isChange ? 'Code PIN mis à jour.' : 'Code PIN activé.', 'ok');
+    if (!isChange && !state.settings.security.recoveryAnswerHash) {
+      openPinModal('recovery', returnToParams);
+    } else {
+      goBack();
+    }
+  };
+}
+
+function openPinSettingsModal(returnToParams = true) {
+  const sec = getPinSec();
+  const active = hasPin();
+  const hasRec = Boolean(sec.recoveryQuestion && sec.recoveryAnswerHash);
+  const curDelay = sec.autoLockMinutes !== undefined ? String(sec.autoLockMinutes) : '5';
+  const backToParams = () => {
+    if (returnToParams && typeof window.__openMenuParamsModal === 'function') window.__openMenuParamsModal();
+    else closeModal();
+  };
+
+  showModal('Code PIN', `
+    <div class="card card-compact" style="margin-bottom:12px;">
+      <div style="display:flex;align-items:center;justify-content:space-between;">
+        <span style="font-weight:700;">Verrouillage de l’application</span>
+        <span class="set-badge ${active ? 'set-b-ok' : 'set-b-muted'}">${active ? 'Actif' : 'Désactivé'}</span>
+      </div>
+      <div class="small muted" style="margin-top:4px;line-height:1.4;">
+        ${active ? 'BM-Spend demande un code à 4 chiffres à l’ouverture.' : 'Protège l’accès à tes frais avec un code PIN local à 4 chiffres.'}
+      </div>
+    </div>
+
+    ${active ? `
+      <div class="set-group" style="margin-bottom:12px;">
+        <button type="button" class="set-row" id="ps-change">
+          <span class="set-ico set-ico-bl">${icon('LockKeyhole', 18)}</span>
+          <span class="set-row-text">
+            <span class="set-row-title" style="display:block;">Changer le code PIN</span>
+            <span class="set-row-sub" style="display:block;">Définir un nouveau code à 4 chiffres</span>
+          </span>
+          ${icon('ChevronRight', 16, 'muted')}
+        </button>
+        <button type="button" class="set-row" id="ps-recovery">
+          <span class="set-ico set-ico-em">${icon('ShieldCheck', 18)}</span>
+          <span class="set-row-text">
+            <span class="set-row-title" style="display:block;">Question de récupération</span>
+            <span class="set-row-sub" style="display:block;">${hasRec ? esc(sec.recoveryQuestion) : 'Recommandé en cas d’oubli'}</span>
+          </span>
+          <span class="set-badge ${hasRec ? 'set-b-ok' : 'set-b-muted'}">${hasRec ? 'OK' : 'À faire'}</span>
+          ${icon('ChevronRight', 16, 'muted')}
+        </button>
+      </div>
+      <div class="field">
+        <label>Verrouillage automatique</label>
+        ${renderCustomSelect('ps-delay', [
+          { value: '0', label: 'Immédiat' },
+          { value: '1', label: 'Après 1 minute' },
+          { value: '5', label: 'Après 5 minutes' },
+          { value: '15', label: 'Après 15 minutes' }
+        ], curDelay)}
+      </div>
+      <div style="display:flex;gap:8px;margin-top:8px;">
+        <button type="button" class="btn btn-secondary" id="ps-lock-now" style="flex:1;">Verrouiller</button>
+        <button type="button" class="btn btn-danger" id="ps-disable" style="flex:1;">Désactiver</button>
+      </div>
+    ` : `
+      <button type="button" class="btn btn-primary btn-block" id="ps-enable">Activer le code PIN</button>
+    `}
+  `, `<button type="button" class="btn btn-secondary btn-block" id="ps-close-btn">${returnToParams ? 'Retour' : 'Fermer'}</button>`);
+
+  document.getElementById('ps-close-btn').onclick = backToParams;
+  const xBtn = document.getElementById('modal-close-btn');
+  if (xBtn) xBtn.onclick = backToParams;
+
+  if (!active) {
+    document.getElementById('ps-enable').onclick = () => openPinModal('setup', returnToParams);
+  } else {
+    document.getElementById('ps-change').onclick = () => openPinModal('change', returnToParams);
+    document.getElementById('ps-recovery').onclick = () => openPinModal('recovery', returnToParams);
+    document.getElementById('ps-lock-now').onclick = () => lockPinApp();
+    document.getElementById('ps-disable').onclick = () => openPinModal('disable', returnToParams);
+    const delayEl = document.getElementById('ps-delay');
+    if (delayEl) {
+      delayEl.addEventListener('change', async () => {
+        const mins = parseInt(delayEl.value, 10);
+        state.settings.security = { ...(state.settings.security || {}), autoLockMinutes: isNaN(mins) ? 5 : mins };
+        await BMDB.put('settings', state.settings);
+        toast(`Verrouillage : ${getAutoLockLabel(mins)}.`, 'ok');
+      });
+    }
+  }
+}
+
 /* =========================================================================
    17. MAIN RENDER & EVENT WIRING
    ========================================================================= */
 function render() {
   const app = document.getElementById('app');
+  if (hasPin() && !window._bmAppUnlocked) {
+    app.innerHTML = renderPinLockScreen();
+    bindPinLockEvents(app);
+    return;
+  }
   let pageHtml = '';
   if (state.route === 'home') pageHtml = renderHome();
   else if (state.route === 'advances') pageHtml = renderAdvances();
@@ -2020,6 +2383,15 @@ function bindEvents() {
     showModal('Paramètres', `
       <div class="set-sec-label" style="margin-top:2px;">Sécurité &amp; confidentialité</div>
       <div class="set-group" style="margin-bottom:12px;">
+        <button class="set-row" id="mp-pin" type="button">
+          <span class="set-ico set-ico-bl">${icon('LockKeyhole', 18)}</span>
+          <span class="set-row-text">
+            <span class="set-row-title" style="display:block;">Code PIN</span>
+            <span class="set-row-sub" style="display:block;">${sec.enabled && sec.pinHash ? `Verrouillage 4 chiffres · ${getAutoLockLabel(sec.autoLockMinutes)}` : 'Protection à l’ouverture'}</span>
+          </span>
+          <span class="set-badge ${sec.enabled && sec.pinHash ? 'set-b-ok' : 'set-b-muted'}">${sec.enabled && sec.pinHash ? 'ON' : 'OFF'}</span>
+          ${icon('ChevronRight', 16, 'muted')}
+        </button>
         <label class="set-row" style="cursor:pointer;">
           <span class="set-ico set-ico-am">${icon('ShieldCheck', 18)}</span>
           <span class="set-row-text">
@@ -2090,6 +2462,7 @@ function bindEvents() {
       toast(wantOn ? 'Rappels de sauvegarde activés.' : 'Rappels de sauvegarde désactivés.', 'ok');
     };
     const openTarget = (fn) => fn();
+    document.getElementById('mp-pin')?.addEventListener('click', () => openTarget(() => openPinSettingsModal(true)));
     document.getElementById('mp-cats')?.addEventListener('click', () => openTarget(() => openCategoriesModal(true)));
     document.getElementById('mp-theme')?.addEventListener('click', async () => {
       if (typeof window.__openThemeModal === 'function') {
@@ -2228,8 +2601,23 @@ if (typeof document !== 'undefined') {
     }
   });
 }
+let __bmHiddenAt = 0;
+document.addEventListener('visibilitychange', () => {
+  if (!hasPin()) return;
+  if (document.hidden) {
+    __bmHiddenAt = Date.now();
+  } else if (__bmHiddenAt) {
+    const mins = getPinSec().autoLockMinutes !== undefined ? Number(getPinSec().autoLockMinutes) : 5;
+    if (mins === 0 || (Date.now() - __bmHiddenAt) >= mins * 60000) {
+      lockPinApp();
+    }
+    __bmHiddenAt = 0;
+  }
+});
+
 loadState().then(() => {
   applySecureScreenFlag(!!state.settings.security?.flagSecure);
+  if (hasPin()) window._bmAppUnlocked = false;
   if (state.settings.preferences?.localNotifications !== false) {
     requestLocalNotificationsPermission().then(() => syncLocalNotifications()).catch(() => {});
   } else {

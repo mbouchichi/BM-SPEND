@@ -55,6 +55,11 @@ const DEFAULT_SETTINGS = {
     paymentModes: DEFAULT_PAYMENT_MODES
   },
   security: {
+    enabled: false,
+    pinHash: '',
+    recoveryQuestion: '',
+    recoveryAnswerHash: '',
+    autoLockMinutes: 5,
     flagSecure: false
   },
   drive: {
@@ -501,9 +506,36 @@ const ADMIN_STATUS_LABELS = {
 /* =========================================================================
    5. SECURITY & ENCRYPTION (Section 17 & 18 — Web Crypto PBKDF2 + AES-GCM)
    ========================================================================= */
+const RECOVERY_QUESTIONS = [
+  'Quelle est votre ville de naissance ?',
+  'Quel est le nom de votre première école ?',
+  'Quel est le prénom de votre meilleur ami ?',
+  'Quel est le modèle de votre premier téléphone ?',
+  'Quel est le nom de votre rue d’enfance ?'
+];
+
 const SecurityEngine = {
   bufToHex(buf) {
     return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, '0')).join('');
+  },
+  normalizeRecoveryAnswer(ans) {
+    return String(ans || '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .trim()
+      .replace(/\s+/g, ' ');
+  },
+  async sha256Hex(input) {
+    const data = new TextEncoder().encode(String(input || ''));
+    const digest = await crypto.subtle.digest('SHA-256', data);
+    return this.bufToHex(digest);
+  },
+  async sha256PinHex(pin) {
+    return this.sha256Hex('BM_SPEND_PIN_2026_' + String(pin || ''));
+  },
+  async sha256RecoveryHex(ans) {
+    return this.sha256Hex('BM_SPEND_REC_2026_' + this.normalizeRecoveryAnswer(ans));
   },
   hexToBuf(hex) {
     const bytes = new Uint8Array(hex.length / 2);

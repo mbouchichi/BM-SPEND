@@ -1728,8 +1728,10 @@ function previewAndConfirmRestore(pkg, opts = {}) {
           (d.clients || []).forEach((x) => s.clients.put(x));
           (d.locations || []).forEach((x) => s.locations.put(x));
           (d.categories && d.categories.length ? d.categories : DEFAULT_CATEGORIES).forEach((x) => s.categories.put(x));
+          const preservedSec = state?.settings?.security ? JSON.parse(JSON.stringify(state.settings.security)) : null;
           (d.settings && d.settings.length ? d.settings : [DEFAULT_SETTINGS]).forEach((x) => {
-            const nextSet = opts.keepDriveConfig ? { ...x, drive: { ...(x.drive || {}), accountEmail: opts.keepDriveConfig.accountEmail, accountName: opts.keepDriveConfig.accountName, folderId: opts.keepDriveConfig.folderId, dataFileId: opts.keepDriveConfig.dataFileId, autoSync: opts.keepDriveConfig.autoSync, pendingSync: false } } : x;
+            let nextSet = opts.keepDriveConfig ? { ...x, drive: { ...(x.drive || {}), accountEmail: opts.keepDriveConfig.accountEmail, accountName: opts.keepDriveConfig.accountName, folderId: opts.keepDriveConfig.folderId, dataFileId: opts.keepDriveConfig.dataFileId, autoSync: opts.keepDriveConfig.autoSync, pendingSync: false } } : x;
+            if (preservedSec) nextSet = { ...nextSet, security: { ...(nextSet.security || {}), ...preservedSec } };
             s.settings.put(nextSet);
           });
           (d.auditLogs || []).forEach((x) => s.auditLogs.put(x));
