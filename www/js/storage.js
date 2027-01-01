@@ -62,6 +62,11 @@ const DEFAULT_SETTINGS = {
     autoLockMinutes: 5,
     flagSecure: false
   },
+  aiOcr: {
+    enabled: false,
+    provider: 'gemini',
+    apiKey: ''
+  },
   drive: {
     accountEmail: '',
     accountName: '',

@@ -2376,6 +2376,77 @@ function bindEvents() {
   };
   bindClick('set-about', () => openAboutModal(false));
 
+  const openAiOcrModal = (returnToParams = false) => {
+    const cfg = state.settings.aiOcr || { enabled: false, provider: 'gemini', apiKey: '' };
+    const closeBackAi = () => {
+      if (returnToParams && typeof window.__openMenuParamsModal === 'function') window.__openMenuParamsModal();
+      else closeModal();
+    };
+    showModal('Lecture IA des bons', `
+      <div class="small muted" style="margin-bottom:12px;line-height:1.45;">
+        Option facultative pour mieux lire les bons manuscrits ou bilingues. Ta clé reste <strong>uniquement sur ce téléphone</strong> et n’est jamais incluse dans les sauvegardes.
+      </div>
+      <div class="set-group" style="margin-bottom:12px;">
+        <label class="set-row" style="cursor:pointer;">
+          <span class="set-ico set-ico-bl">${icon('Sparkles', 18)}</span>
+          <span class="set-row-text">
+            <span class="set-row-title" style="display:block;">Activer la lecture IA</span>
+            <span class="set-row-sub" style="display:block;">Repli automatique hors ligne si indisponible</span>
+          </span>
+          <input type="checkbox" id="ai-ocr-enabled" ${cfg.enabled ? 'checked' : ''} style="width:18px;height:18px;accent-color:var(--btn-primary);" />
+        </label>
+      </div>
+      <div class="field">
+        <label>Service IA</label>
+        ${renderCustomSelect('ai-ocr-provider', [
+          { value: 'gemini', label: 'Gemini (recommandé)' },
+          { value: 'openai', label: 'OpenAI (ChatGPT)' },
+          { value: 'claude', label: 'Claude' }
+        ], cfg.provider || 'gemini')}
+      </div>
+      <div class="field">
+        <label>Clé API personnelle</label>
+        <div style="display:flex;gap:8px;align-items:center;">
+          <input class="input" type="password" id="ai-ocr-key" value="${esc(cfg.apiKey || '')}" placeholder="Coller votre clé ici" autocomplete="off" style="flex:1;" />
+          <button type="button" class="btn btn-secondary btn-sm" id="ai-ocr-eye" style="min-height:42px;">Voir</button>
+        </div>
+      </div>
+      <div class="small muted" style="margin-bottom:10px;line-height:1.4;">
+        Pour tester gratuitement : <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer" style="color:var(--accent);font-weight:600;">Obtenir une clé Gemini sur Google AI Studio</a>.
+      </div>
+      ${cfg.apiKey ? `<button type="button" class="btn btn-danger btn-sm btn-block" id="ai-ocr-clear">Supprimer la clé enregistrée</button>` : ''}
+    `, `
+      <button type="button" class="btn btn-secondary" style="flex:1;" id="ai-ocr-cancel">${returnToParams ? 'Retour' : 'Fermer'}</button>
+      <button type="button" class="btn btn-primary" style="flex:2;" id="ai-ocr-save">Enregistrer</button>
+    `);
+    document.getElementById('ai-ocr-cancel').onclick = closeBackAi;
+    const xBtn = document.getElementById('modal-close-btn');
+    if (xBtn && returnToParams) xBtn.onclick = closeBackAi;
+    const eyeBtn = document.getElementById('ai-ocr-eye');
+    const keyInp = document.getElementById('ai-ocr-key');
+    eyeBtn.onclick = () => {
+      const show = keyInp.type === 'password';
+      keyInp.type = show ? 'text' : 'password';
+      eyeBtn.textContent = show ? 'Masquer' : 'Voir';
+    };
+    document.getElementById('ai-ocr-clear')?.addEventListener('click', async () => {
+      state.settings.aiOcr = { enabled: false, provider: document.getElementById('ai-ocr-provider').value || 'gemini', apiKey: '' };
+      await BMDB.put('settings', state.settings);
+      toast('Clé API supprimée.', 'ok');
+      closeBackAi();
+    });
+    document.getElementById('ai-ocr-save').onclick = async () => {
+      const enabled = !!document.getElementById('ai-ocr-enabled').checked;
+      const provider = document.getElementById('ai-ocr-provider').value || 'gemini';
+      const apiKey = (keyInp.value || '').trim();
+      if (enabled && !apiKey) { toast('Saisis une clé API avant d’activer la lecture IA.', 'warn'); return; }
+      state.settings.aiOcr = { enabled, provider, apiKey };
+      await BMDB.put('settings', state.settings);
+      toast(enabled ? 'Lecture IA enregistrée.' : 'Lecture IA désactivée.', 'ok');
+      closeBackAi();
+    };
+  };
+
   window.__openMenuParamsModal = () => {
     const pref = state.settings.preferences || {};
     const sec = state.settings.security || {};
@@ -2431,6 +2502,15 @@ function bindEvents() {
           <span class="set-badge set-b-muted">${themeLbl}</span>
           ${icon('ChevronRight', 16, 'muted')}
         </button>
+        <button class="set-row" id="mp-ai-ocr" type="button">
+          <span class="set-ico set-ico-bl">${icon('Sparkles', 18)}</span>
+          <span class="set-row-text">
+            <span class="set-row-title" style="display:block;">Lecture IA des bons</span>
+            <span class="set-row-sub" style="display:block;">Option test (bons manuscrits)</span>
+          </span>
+          <span class="set-badge ${state.settings.aiOcr?.enabled && state.settings.aiOcr?.apiKey ? 'set-b-ok' : 'set-b-muted'}">${state.settings.aiOcr?.enabled && state.settings.aiOcr?.apiKey ? (state.settings.aiOcr.provider === 'openai' ? 'OpenAI' : state.settings.aiOcr.provider === 'claude' ? 'Claude' : 'Gemini') : 'OFF'}</span>
+          ${icon('ChevronRight', 16, 'muted')}
+        </button>
       </div>
       <div class="set-sec-label">Application</div>
       <div class="set-group" style="margin-bottom:0;">
@@ -2470,6 +2550,7 @@ function bindEvents() {
         window.__openMenuParamsModal();
       }
     });
+    document.getElementById('mp-ai-ocr')?.addEventListener('click', () => openTarget(() => openAiOcrModal(true)));
     document.getElementById('mp-about')?.addEventListener('click', () => openTarget(() => openAboutModal(true)));
   };
   bindClick('menu-params-btn', () => window.__openMenuParamsModal());

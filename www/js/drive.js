@@ -1238,7 +1238,7 @@ async function syncToGoogleDrive({ force = false, onProgress = null } = {}) {
         clients: state.clients,
         locations: state.locations,
         categories: state.categories,
-        settings: [state.settings],
+        settings: [{ ...state.settings, aiOcr: { enabled: !!(state.settings?.aiOcr?.enabled), provider: state.settings?.aiOcr?.provider || 'gemini', apiKey: '' } }],
         auditLogs: state.auditLogs,
         drafts: state.drafts,
         trash: state.trash,
@@ -1413,7 +1413,7 @@ function openLocalBackupModal() {
             clients: state.clients,
             locations: state.locations,
             categories: state.categories,
-            settings: [state.settings],
+            settings: [{ ...state.settings, aiOcr: { enabled: !!(state.settings?.aiOcr?.enabled), provider: state.settings?.aiOcr?.provider || 'gemini', apiKey: '' } }],
             auditLogs: state.auditLogs,
             drafts: state.drafts,
             trash: state.trash,
@@ -1706,7 +1706,7 @@ function previewAndConfirmRestore(pkg, opts = {}) {
         data: {
           advances: state.advances, expenses: state.expenses, transactions: state.transactions,
           attachments: state.attachments, clients: state.clients, locations: state.locations,
-          categories: state.categories, settings: [state.settings], auditLogs: state.auditLogs,
+          categories: state.categories, settings: [{ ...state.settings, aiOcr: { enabled: !!(state.settings?.aiOcr?.enabled), provider: state.settings?.aiOcr?.provider || 'gemini', apiKey: '' } }], auditLogs: state.auditLogs,
           drafts: state.drafts, trash: state.trash, backupHistory: state.backupHistory
         }
       };
@@ -1729,9 +1729,11 @@ function previewAndConfirmRestore(pkg, opts = {}) {
           (d.locations || []).forEach((x) => s.locations.put(x));
           (d.categories && d.categories.length ? d.categories : DEFAULT_CATEGORIES).forEach((x) => s.categories.put(x));
           const preservedSec = state?.settings?.security ? JSON.parse(JSON.stringify(state.settings.security)) : null;
+          const preservedAi = state?.settings?.aiOcr ? JSON.parse(JSON.stringify(state.settings.aiOcr)) : null;
           (d.settings && d.settings.length ? d.settings : [DEFAULT_SETTINGS]).forEach((x) => {
             let nextSet = opts.keepDriveConfig ? { ...x, drive: { ...(x.drive || {}), accountEmail: opts.keepDriveConfig.accountEmail, accountName: opts.keepDriveConfig.accountName, folderId: opts.keepDriveConfig.folderId, dataFileId: opts.keepDriveConfig.dataFileId, autoSync: opts.keepDriveConfig.autoSync, pendingSync: false } } : x;
             if (preservedSec) nextSet = { ...nextSet, security: { ...(nextSet.security || {}), ...preservedSec } };
+            if (preservedAi) nextSet = { ...nextSet, aiOcr: { ...(nextSet.aiOcr || {}), ...preservedAi } };
             s.settings.put(nextSet);
           });
           (d.auditLogs || []).forEach((x) => s.auditLogs.put(x));

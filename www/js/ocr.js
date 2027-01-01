@@ -680,7 +680,153 @@ async function runMlKitOcrNative(dataUrl) {
   });
 }
 
+/* =========================================================================
+   LECTURE IA OPTIONNELLE DES BONS MANUSCRITS (BYOK — clé locale uniquement)
+   ========================================================================= */
+function parseDataUrlParts(dataUrl) {
+  const m = /^data:([^;]+);base64,(.+)$/s.exec(String(dataUrl || ''));
+  if (!m) return { mimeType: 'image/jpeg', base64: '' };
+  return { mimeType: m[1] || 'image/jpeg', base64: m[2] || '' };
+}
+
+function buildAiReceiptPrompt() {
+  const cats = (state?.categories || []).map((c) => `${c.id}: ${c.name}`).join(', ');
+  return [
+    'Analyse cette image de ticket de caisse ou bon manuscrit (français ou arabe, Maroc).',
+    'Extrais uniquement les informations réellement visibles.',
+    'RÈGLE CRITIQUE POUR LE MONTANT : prends toujours le TOTAL À PAYER / NET À PAYER / TTC. Ne prends JAMAIS le montant donné en espèces, le règlement ni le rendu monnaie.',
+    `Catégories disponibles (choisis un ID exact ou null) : ${cats || 'aucune'}.`,
+    'Réponds STRICTEMENT en JSON valide sans texte autour :',
+    '{"amount": "60.00" ou null, "date": "YYYY-MM-DD" ou null, "location": "ville" ou null, "vendor": "commerçant" ou null, "categoryId": "id" ou null, "btNumber": "référence" ou null}'
+  ].join('\n');
+}
+
+function extractAiJsonObject(rawText) {
+  const cleaned = String(rawText || '').trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '').trim();
+  try { return JSON.parse(cleaned); } catch (_) {}
+  const m = cleaned.match(/\{[\s\S]*\}/);
+  if (m) {
+    try { return JSON.parse(m[0]); } catch (_) {}
+  }
+  return null;
+}
+
+function normalizeAiReceiptResult(obj) {
+  if (!obj || typeof obj !== 'object') return null;
+  let amount = null;
+  if (obj.amount !== null && obj.amount !== undefined && obj.amount !== '') {
+    const raw = String(obj.amount).replace(/\s+/g, '').replace(',', '.').replace(/[^0-9.-]/g, '');
+    const n = parseFloat(raw);
+    if (Number.isFinite(n) && n !== 0) amount = n.toFixed(2);
+  }
+  const date = (typeof obj.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(obj.date.trim())) ? obj.date.trim() : null;
+  const location = (typeof obj.location === 'string' && obj.location.trim()) ? obj.location.trim().slice(0, 60) : null;
+  const vendor = (typeof obj.vendor === 'string' && obj.vendor.trim()) ? obj.vendor.trim().slice(0, 48) : null;
+  const btNumber = (typeof obj.btNumber === 'string' && obj.btNumber.trim()) ? obj.btNumber.trim().slice(0, 32) : null;
+  const validCatIds = new Set((state?.categories || []).map((c) => c.id));
+  const categoryId = (typeof obj.categoryId === 'string' && validCatIds.has(obj.categoryId)) ? obj.categoryId : null;
+  if (!amount && !date && !location && !vendor && !categoryId && !btNumber) return null;
+  return { amount, date, vendor, location, categoryId, btNumber, warnings: [] };
+}
+
+async function runAiReceiptOcr(dataUrl, onProgress = null) {
+  const cfg = state?.settings?.aiOcr || {};
+  const apiKey = String(cfg.apiKey || '').trim();
+  const provider = cfg.provider || 'gemini';
+  if (!cfg.enabled || !apiKey) return null;
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return null;
+
+  const { mimeType, base64 } = parseDataUrlParts(dataUrl);
+  if (!base64) return null;
+  const prompt = buildAiReceiptPrompt();
+  const lbl = provider === 'openai' ? 'OpenAI' : provider === 'claude' ? 'Claude' : 'Gemini';
+  if (onProgress) onProgress(`Lecture intelligente (${lbl})...`, 40);
+
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 25000);
+  try {
+    let rawOut = '';
+    if (provider === 'gemini') {
+      const resp = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: ctrl.signal,
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: prompt }, { inline_data: { mime_type: mimeType, data: base64 } }] }],
+            generationConfig: { temperature: 0, responseMimeType: 'application/json' }
+          })
+        }
+      );
+      if (!resp.ok) throw new Error(`Gemini HTTP ${resp.status}`);
+      const json = await resp.json();
+      rawOut = json?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+    } else if (provider === 'openai') {
+      const resp = await fetch('https://api.openai.com/v1/chat/completions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiKey}` },
+        signal: ctrl.signal,
+        body: JSON.stringify({
+          model: 'gpt-4o-mini',
+          temperature: 0,
+          response_format: { type: 'json_object' },
+          messages: [{
+            role: 'user',
+            content: [
+              { type: 'text', text: prompt },
+              { type: 'image_url', image_url: { url: dataUrl } }
+            ]
+          }]
+        })
+      });
+      if (!resp.ok) throw new Error(`OpenAI HTTP ${resp.status}`);
+      const json = await resp.json();
+      rawOut = json?.choices?.[0]?.message?.content || '';
+    } else if (provider === 'claude') {
+      const resp = await fetch('https://api.anthropic.com/v1/messages', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-api-key': apiKey,
+          'anthropic-version': '2023-06-01',
+          'anthropic-dangerous-direct-browser-access': 'true'
+        },
+        signal: ctrl.signal,
+        body: JSON.stringify({
+          model: 'claude-sonnet-4-20250514',
+          max_tokens: 400,
+          messages: [{
+            role: 'user',
+            content: [
+              { type: 'image', source: { type: 'base64', media_type: mimeType, data: base64 } },
+              { type: 'text', text: prompt }
+            ]
+          }]
+        })
+      });
+      if (!resp.ok) throw new Error(`Claude HTTP ${resp.status}`);
+      const json = await resp.json();
+      rawOut = json?.content?.[0]?.text || '';
+    }
+    const parsed = normalizeAiReceiptResult(extractAiJsonObject(rawOut));
+    if (parsed && onProgress) onProgress('Analyse terminée', 100);
+    return parsed ? { ...parsed, source: `ai_${provider}`, rawText: rawOut } : null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function runOcrOnImage(dataUrl, onProgress = null) {
+  const aiCfg = state?.settings?.aiOcr;
+  if (aiCfg && aiCfg.enabled && String(aiCfg.apiKey || '').trim()) {
+    try {
+      const aiRes = await runAiReceiptOcr(dataUrl, onProgress);
+      if (aiRes) return aiRes;
+    } catch (_) {
+      if (typeof toast === 'function') toast('Lecture IA indisponible — bascule sur la lecture locale.', 'warn', 3500);
+    }
+  }
   if (typeof window !== 'undefined' && window.BMSpendSecure && typeof window.BMSpendSecure.recognizeText === 'function') {
     try {
       if (onProgress) onProgress('Lecture du ticket en cours...', 35);
