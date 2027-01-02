@@ -270,7 +270,7 @@ const FinanceEngine = {
       }
     });
 
-    const missingDocs = state.expenses.filter((e) => !isExpenseJustified(e, state.attachments));
+    const missingDocs = state.expenses.filter((e) => isExpenseInOpenAdvance(e, state.advances) && !isExpenseJustified(e, state.attachments));
     const missingDocsCents = missingDocs.reduce((sum, e) => sum + (e.amountCents || 0), 0);
 
     return {
@@ -425,7 +425,7 @@ const FinanceEngine = {
       }
     });
 
-    const toJustify = state.expenses.filter((e) => !isExpenseJustified(e, state.attachments));
+    const toJustify = state.expenses.filter((e) => isExpenseInOpenAdvance(e, state.advances) && !isExpenseJustified(e, state.attachments));
     if (toJustify.length > 0) {
       alerts.push({
         type: 'warning',
@@ -497,6 +497,11 @@ const ADVANCE_STATUS_LABELS = {
 
 function isExpenseJustified(e, attachments = []) {
   return Boolean(e && e.docStatus === 'justifiee' && (attachments || []).some((a) => a.expenseId === e.id));
+}
+function isExpenseInOpenAdvance(e, advances = []) {
+  if (!e || !e.advanceId) return false;
+  const adv = (advances || []).find((a) => a.id === e.advanceId);
+  return Boolean(adv && adv.status !== 'regularisee' && adv.status !== 'archivee');
 }
 
 const DOC_STATUS_LABELS = {

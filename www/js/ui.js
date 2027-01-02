@@ -822,6 +822,7 @@ function renderReports() {
 function renderReceiptsCenter() {
   const filter = state.routeParams.filter || 'all';
   const exps = state.expenses.filter((e) => {
+    if (!isExpenseInOpenAdvance(e, state.advances)) return false;
     if (filter === 'all') return true;
     const isJust = isExpenseJustified(e, state.attachments);
     if (filter === 'justifiee') return isJust;
