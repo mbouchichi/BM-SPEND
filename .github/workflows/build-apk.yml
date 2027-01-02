@@ -1,4 +1,4 @@
-name: Build BM-Spend Android APK (v6.7)
+name: Build BM-Spend Android APK (v6.8)
 
 on:
   push:
@@ -64,10 +64,10 @@ jobs:
             sed -i 's|<application|<uses-permission android:name="android.permission.CAMERA" />\n    <application|' "$MANIFEST"
           fi
 
-      - name: Configurer versionCode (auto) et versionName 6.7
+      - name: Configurer versionCode (auto) et versionName 6.8
         run: |
           sed -i "s/versionCode [0-9]\+/versionCode ${{ github.run_number }}/" android/app/build.gradle
-          sed -i 's/versionName ".*"/versionName "6.7"/' android/app/build.gradle
+          sed -i 's/versionName ".*"/versionName "6.8"/' android/app/build.gradle
 
       - name: Ajouter la dépendance native Google ML Kit Text Recognition
         run: |
@@ -272,10 +272,10 @@ jobs:
             ./gradlew assembleDebug --no-daemon
           fi
 
-      - name: Publier l'APK BM-Spend v6.7
+      - name: Publier l'APK BM-Spend v6.8
         uses: actions/upload-artifact@v4
         with:
-          name: BM-Spend-Android-v6.7-APK
+          name: BM-Spend-Android-v6.8-APK
           path: |
             android/app/build/outputs/apk/release/app-release.apk
             android/app/build/outputs/apk/debug/app-debug.apk
