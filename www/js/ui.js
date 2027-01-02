@@ -102,7 +102,7 @@ function renderHome() {
     if (!s) return '';
     const advExps = state.expenses.filter((e) => e.advanceId === adv.id);
     const expCount = advExps.length;
-    const missing = advExps.filter((e) => e.docStatus === 'a_justifier').length;
+    const missing = advExps.filter((e) => !isExpenseJustified(e, state.attachments)).length;
     const isOver = s.balanceCents < 0;
     const isReady = expCount > 0 && s.balanceCents === 0 && missing === 0;
     const cls = isOver ? 'is-over' : (isReady ? 'is-ready' : (idx === 1 ? 'is-purple' : ''));
@@ -821,7 +821,13 @@ function renderReports() {
 
 function renderReceiptsCenter() {
   const filter = state.routeParams.filter || 'all';
-  const exps = state.expenses.filter((e) => filter === 'all' || e.docStatus === filter);
+  const exps = state.expenses.filter((e) => {
+    if (filter === 'all') return true;
+    const isJust = isExpenseJustified(e, state.attachments);
+    if (filter === 'justifiee') return isJust;
+    if (filter === 'a_justifier' || filter === 'enregistree') return !isJust;
+    return e.docStatus === filter;
+  });
   return `
     <div style="display:flex;align-items:center;gap:8px;margin-bottom:12px;">
       <button class="icon-btn" data-nav="home">${icon('ChevronLeft', 20)}</button>

@@ -217,7 +217,7 @@ const FinanceEngine = {
     let acceptedCount = 0;
 
     exps.forEach((e) => {
-      if (e.docStatus === 'a_justifier') missingReceiptsCount++;
+      if (!isExpenseJustified(e, state.attachments)) missingReceiptsCount++;
       if (e.docStatus === 'sans_justificatif') sansJustifCount++;
       if (e.adminStatus === 'refusee') refusedCount++;
       else acceptedCount++;
@@ -270,7 +270,7 @@ const FinanceEngine = {
       }
     });
 
-    const missingDocs = state.expenses.filter((e) => e.docStatus === 'a_justifier');
+    const missingDocs = state.expenses.filter((e) => !isExpenseJustified(e, state.attachments));
     const missingDocsCents = missingDocs.reduce((sum, e) => sum + (e.amountCents || 0), 0);
 
     return {
@@ -425,7 +425,7 @@ const FinanceEngine = {
       }
     });
 
-    const toJustify = state.expenses.filter((e) => e.docStatus === 'a_justifier');
+    const toJustify = state.expenses.filter((e) => !isExpenseJustified(e, state.attachments));
     if (toJustify.length > 0) {
       alerts.push({
         type: 'warning',
@@ -494,6 +494,10 @@ const ADVANCE_STATUS_LABELS = {
   regularisee: 'Régularisée',
   archivee: 'Archivée'
 };
+
+function isExpenseJustified(e, attachments = []) {
+  return Boolean(e && e.docStatus === 'justifiee' && (attachments || []).some((a) => a.expenseId === e.id));
+}
 
 const DOC_STATUS_LABELS = {
   justifiee: 'Justifiée',
